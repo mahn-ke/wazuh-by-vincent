@@ -31,6 +31,16 @@ else
     rm -f /var/ossec/etc/gotify.token
 fi
 
+# Manage link of the Canarytokens AWS key in hetzner2's bait .env, for canarytoken-poll
+if [ -n "${CANARYTOKEN_MANAGE_URL:-}" ]; then
+    write_secret "$CANARYTOKEN_MANAGE_URL" /var/ossec/etc/canarytoken.url
+else
+    echo "CANARYTOKEN_MANAGE_URL is not set; the canary .env is not watched" >&2
+    rm -f /var/ossec/etc/canarytoken.url
+fi
+
 # cp in 0-wazuh-init creates the script owned by root with the image's mode only on first copy
 chown root:wazuh /var/ossec/integrations/custom-gotify
 chmod 750 /var/ossec/integrations/custom-gotify
+chown root:wazuh /var/ossec/integrations/canarytoken-poll
+chmod 750 /var/ossec/integrations/canarytoken-poll

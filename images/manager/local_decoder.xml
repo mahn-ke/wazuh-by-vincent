@@ -27,7 +27,7 @@
 
 <!-- hetzner2's firewall-block active response (hosts/hetzner2/active-response/firewall-block.ps1):
        2026/12/13 20:01:02 firewall-block: blocked 198.51.100.7 for rule 100140 (...)
-     action is blocked, unblocked, skipped, escalated, tolerated, kept, expired or error. -->
+     action is blocked, unblocked, skipped, escalated, banned, tolerated, kept, expired or error. -->
 <decoder name="firewall-block">
   <prematch>^\d\d\d\d/\d\d/\d\d \d\d:\d\d:\d\d firewall-block: </prematch>
 </decoder>
@@ -43,5 +43,18 @@
   <parent>firewall-block</parent>
   <regex offset="after_parent">^(\w+) (\S+)</regex>
   <order>action, srcip</order>
+</decoder>
+
+<!-- hetzner2's health checks (hosts/hetzner2/health-check/health-check.ps1), which the agent runs as a
+     "command" localfile with alias health-check:
+       ossec: output: 'health-check': problem disk-C: 7.4% free (8 GB), threshold 15%
+     The stock "ossec" decoder claims every "ossec: " line, so this is its child. -->
+<decoder name="health-check">
+  <parent>ossec</parent>
+  <!-- The type isn't inherited; stock rule 500, which 530 builds on, needs it -->
+  <type>ossec</type>
+  <prematch offset="after_parent">^output: 'health-check': </prematch>
+  <regex offset="after_prematch">^(\w+) (\S+): (\.+)$</regex>
+  <order>action, check, extra_data</order>
 </decoder>
 

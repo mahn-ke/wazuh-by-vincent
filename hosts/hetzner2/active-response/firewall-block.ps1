@@ -5,8 +5,10 @@
 # doesn't resolve, nothing is blocked, so a DNS outage can't lock you out.
 #
 # Repeat web scanners: a source blocked for a web scan again within 24 hours is blocked for 24 hours
-# instead of the manager's timeout ("escalated"), unless most of its recent requests in NGINX's
-# access log succeeded: then it is a real client with a burst of errors ("tolerated").
+# instead of the manager's timeout ("escalated"); its next web scan after that, whenever it comes,
+# bans it permanently ("banned"). Neither happens if most of its recent requests in NGINX's access
+# log succeeded: then it is a real client with a burst of errors ("tolerated").
+# Users of the canary AWS key (rule 100160) are banned permanently right away.
 #
 # Protocol (wazuh-execd): the first stdin line is the alert with command "add" or "delete". For "add",
 # print a check_keys message naming the IP and read "continue" or "abort" back; without that message
@@ -24,6 +26,8 @@ $HistoryFile = Join-Path $ArFolder 'firewall-block-history.json'
 $AccessLog = 'C:\Users\vm\Desktop\nginx\nginx\logs\access.log'
 # Web scan rules: 100140 is 31151 with its level lowered, so the manager only notifies about repeats
 $EscalateRules = @('100140', '31151')
+# Someone used the Canarytokens AWS key from the bait .env (rule 100160): blocked for good at once
+$PermanentRules = @('100160')
 $RepeatWindowHours = 24
 $RepeatBlockHours = 24
 
@@ -43,8 +47,13 @@ function Write-Log($message) {
 function Get-RuleName($ip) { "Wazuh AR block $ip" }
 
 function Get-Expiry($rule) {
+    if ($rule.Description -match '; permanent$') { return [DateTime]::MaxValue }
     if ($rule.Description -match 'expires (\S+)') { return [DateTime]::Parse($Matches[1]).ToUniversalTime() }
     return $null
+}
+
+function Format-Expiry($expiry) {
+    if ($expiry -eq [DateTime]::MaxValue) { 'permanently' } else { "until $($expiry.ToString('u'))" }
 }
 
 # execd forgets its timeouts when the agent restarts, and escalated blocks outlive them on purpose;
@@ -87,9 +96,10 @@ function Get-ExclusionReason([ipaddress]$address) {
     return $null
 }
 
-# Records this block and returns how many blocks of the IP (this one included) fall in the window.
-# A machine-wide mutex keeps parallel runs from losing each other's entries.
-function Add-BlockToHistory($ip) {
+# The history file: per IP the times of its web scan blocks in the window, and when it was banned for
+# 24 hours (kept for good: the next offense after that is permanent). A machine-wide mutex keeps
+# parallel runs from losing each other's entries. $update changes the IP's entry in place.
+function Update-History($ip, [scriptblock]$update) {
     $mutex = [Threading.Mutex]::new($false, 'Global\wazuh-firewall-block-history')
     [void]$mutex.WaitOne(10000)
     try {
@@ -99,14 +109,17 @@ function Add-BlockToHistory($ip) {
         if (Test-Path $HistoryFile) {
             try {
                 (Get-Content $HistoryFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object {
-                    $recent = @($_.Value | Where-Object { $_ -ge $cutoff })
-                    if ($recent.Count) { $history[$_.Name] = $recent }
+                    # The first version stored only the list of block times
+                    $old = if ($_.Value -is [array] -or $_.Value -is [long] -or $_.Value -is [int]) { @{ blocks = $_.Value } } else { $_.Value }
+                    $entry = @{ blocks = @($old.blocks | Where-Object { $_ -ge $cutoff }); escalated = $old.escalated }
+                    if ($entry.blocks.Count -or $entry.escalated) { $history[$_.Name] = $entry }
                 }
             } catch { $history = @{} }
         }
-        $history[$ip] = @($history[$ip]) + $now | Where-Object { $_ }
-        $history | ConvertTo-Json -Compress | Set-Content -Path $HistoryFile -Encoding ASCII
-        return @($history[$ip]).Count
+        if (-not $history[$ip]) { $history[$ip] = @{ blocks = @(); escalated = $null } }
+        & $update $history[$ip] $now
+        $history | ConvertTo-Json -Compress -Depth 4 | Set-Content -Path $HistoryFile -Encoding ASCII
+        return $history[$ip]
     } finally { $mutex.ReleaseMutex(); $mutex.Dispose() }
 }
 
@@ -176,38 +189,47 @@ function Invoke-FirewallBlock {
         $expires = [DateTime]::UtcNow.AddMinutes(65)
         $note = ''
         $logLine = "blocked $ip for rule $ruleId ($($alert.rule.description))"
-        if ($ruleId -in $EscalateRules) {
-            $count = Add-BlockToHistory $ip
-            if ($count -ge 2) {
+        if ($ruleId -in $PermanentRules) {
+            $expires = [DateTime]::MaxValue
+            $logLine = "banned $ip for rule ${ruleId}: $($alert.rule.description); permanently"
+        } elseif ($ruleId -in $EscalateRules) {
+            $entry = Update-History $ip { param($e, $now) $e.blocks = @($e.blocks) + $now }
+            $count = @($entry.blocks).Count
+            if ($entry.escalated -or $count -ge 2) {
                 $requests = Get-RecentRequests $ip
+                $seen = "$($requests.Succeeded) of $($requests.Total) recent requests succeeded"
                 if ($requests.Total -gt 0 -and $requests.Succeeded * 2 -ge $requests.Total) {
-                    $logLine = "tolerated $ip for rule ${ruleId}: blocked $count times in $RepeatWindowHours h, but $($requests.Succeeded) of $($requests.Total) recent requests succeeded; blocking for the usual timeout only"
+                    $logLine = "tolerated $ip for rule ${ruleId}: blocked $count times in $RepeatWindowHours h, but $seen; blocking for the usual timeout only"
+                } elseif ($entry.escalated) {
+                    $expires = [DateTime]::MaxValue
+                    $logLine = "banned $ip for rule ${ruleId}: scanning again after a $RepeatBlockHours h ban, $seen; permanently"
                 } else {
+                    [void](Update-History $ip { param($e, $now) $e.escalated = $now })
                     $expires = [DateTime]::UtcNow.AddHours($RepeatBlockHours)
                     $note = 'repeat offender; '
-                    $logLine = "escalated $ip for rule ${ruleId}: blocked $count times in $RepeatWindowHours h, $($requests.Succeeded) of $($requests.Total) recent requests succeeded; blocking for $RepeatBlockHours h"
+                    $logLine = "escalated $ip for rule ${ruleId}: blocked $count times in $RepeatWindowHours h, $seen; blocking for $RepeatBlockHours h"
                 }
             }
         }
-        # An escalated block execd has already forgotten may still stand: keep whichever lasts longer
+        # A longer block execd has already forgotten may still stand: keep whichever lasts longer
         $existing = @(Get-NetFirewallRule -DisplayName (Get-RuleName $ip) -ErrorAction SilentlyContinue)
         $longest = $existing | Sort-Object { Get-Expiry $_ } -Descending | Select-Object -First 1
-        if ($longest -and (Get-Expiry $longest) -gt $expires) {
-            Write-Log "kept $ip until $((Get-Expiry $longest).ToString('u')) (already blocked longer)"
+        if ($longest -and (Get-Expiry $longest) -ge $expires) {
+            Write-Log "kept $ip $(Format-Expiry (Get-Expiry $longest)) (already blocked at least as long)"
             return
         }
         $existing | ForEach-Object { $_ | Remove-NetFirewallRule }
+        $until = if ($expires -eq [DateTime]::MaxValue) { 'permanent' } else { "${note}expires $($expires.ToString('o'))" }
         New-NetFirewallRule -DisplayName (Get-RuleName $ip) -Group $RuleGroup -Direction Inbound -Action Block `
-            -RemoteAddress $ip -Profile Any `
-            -Description "Rule ${ruleId}: $($alert.rule.description); ${note}expires $($expires.ToString('o'))" | Out-Null
+            -RemoteAddress $ip -Profile Any -Description "Rule ${ruleId}: $($alert.rule.description); $until" | Out-Null
         Write-Log $logLine
     } elseif ($command -eq 'delete') {
         $rules = @(Get-NetFirewallRule -DisplayName (Get-RuleName $ip) -ErrorAction SilentlyContinue)
-        $kept = $rules | Where-Object { $_.Description -match 'repeat offender' -and (Get-Expiry $_) -gt [DateTime]::UtcNow } |
+        $kept = $rules | Where-Object { $_.Description -match 'repeat offender|permanent' -and (Get-Expiry $_) -gt [DateTime]::UtcNow } |
             Select-Object -First 1
         if ($kept) {
-            # Escalated: outlives execd's timeout; Remove-ExpiredBlocks drops it once the expiry passes
-            Write-Log "kept $ip until $((Get-Expiry $kept).ToString('u')) (repeat offender)"
+            # 24-hour and permanent bans outlive execd's timeout; Remove-ExpiredBlocks drops the former
+            Write-Log "kept $ip $(Format-Expiry (Get-Expiry $kept))"
         } else {
             $rules | ForEach-Object { $_ | Remove-NetFirewallRule }
             Write-Log "unblocked $ip"

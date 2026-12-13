@@ -53,6 +53,31 @@
     <description>cmd.exe started by the Wazuh agent</description>
   </rule>
 
+  <!-- The agent's CIS benchmark scan (SCA policy cis_win2022.yml) reads the local security policy with
+       "powershell secedit /export /cfg $env:TEMP\secpol.cfg; ... Select-String <setting>", which 92066
+       reports as security policy discovery. Only that command shape run as SYSTEM, like the agent, is
+       dropped: SecEdit run by any other account, or another way, still alerts. -->
+  <rule id="100106" level="0">
+    <if_sid>92066</if_sid>
+    <field name="win.eventdata.user" type="pcre2">(?i)^NT AUTHORITY\\+SYSTEM$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)^\\*"?powershell\s+\\*"?(\$null = )?secedit /export /cfg \$env:temp[\\/]+(secpol|secexport)\.cfg; </field>
+    <description>SecEdit policy export by the Wazuh agent's CIS benchmark scan</description>
+  </rule>
+
+  <!-- Shutdowns and restarts (Pulseway used to report them). Planned ones say who and why. -->
+  <rule id="100107" level="10">
+    <if_sid>67018</if_sid>
+    <description>hetzner2 $(win.eventdata.param5) by $(win.eventdata.param7) via $(win.eventdata.param1): $(win.eventdata.param3)</description>
+    <options>no_full_log</options>
+  </rule>
+
+  <rule id="100108" level="12">
+    <if_sid>61102</if_sid>
+    <field name="win.system.eventID">^6008$</field>
+    <description>hetzner2 shut down unexpectedly (crash or power loss)</description>
+    <options>no_full_log</options>
+  </rule>
+
 </group>
 
 <!-- Windows OpenSSH logs to the OpenSSH/Operational event channel, which the stock sshd rules
@@ -103,6 +128,17 @@
     <group>web_scan,recon,</group>
   </rule>
 
+  <!-- The canary bait: NGINX's default server answers .env requests with a file holding a Canarytokens
+       AWS key (hosts/hetzner2/nginx/canary.conf). Who fetched it, for matching against 100160 later. -->
+  <rule id="100143" level="6">
+    <!-- 31108 takes plain 200s first -->
+    <if_sid>31100, 31108</if_sid>
+    <id>^200</id>
+    <url>/.env</url>
+    <description>Canary .env served to $(srcip)</description>
+    <group>honeypot,</group>
+  </rule>
+
   <!-- 502 and 504: a backend behind NGINX is down or slow. Uptime monitoring reports outages already.
        500, 501 and 503 keep their stock rules: a 500 can be a request that broke an app. -->
   <rule id="100141" level="0">
@@ -139,6 +175,16 @@
     <group>web_scan,recon,</group>
   </rule>
 
+  <rule id="100154" level="10">
+    <if_sid>100150</if_sid>
+    <regex>firewall-block: banned \S+ for rule 100140</regex>
+    <description>Web scanner $(srcip) came back after a 24-hour ban: banned permanently</description>
+    <mitre>
+      <id>T1595.002</id>
+    </mitre>
+    <group>web_scan,recon,</group>
+  </rule>
+
   <rule id="100152" level="5">
     <if_sid>100150</if_sid>
     <match>firewall-block: tolerated </match>
@@ -149,6 +195,58 @@
     <if_sid>100150</if_sid>
     <match>firewall-block: error - </match>
     <description>firewall-block failed: $(extra_data)</description>
+  </rule>
+
+</group>
+
+<!-- Canary AWS key from the bait .env, polled by integrations/canarytoken-poll on the manager -->
+<group name="local,honeypot,">
+
+  <rule id="100160" level="12">
+    <decoded_as>json</decoded_as>
+    <field name="canarytoken.type">\.+</field>
+    <description>Canary AWS key from the bait .env used from $(srcip) ($(canarytoken.event)): banned permanently</description>
+    <mitre>
+      <id>T1552.001</id>
+      <id>T1078.004</id>
+    </mitre>
+    <group>honeypot,attack,</group>
+  </rule>
+
+  <rule id="100161" level="5">
+    <decoded_as>json</decoded_as>
+    <field name="canarytoken_poll.error">\.+</field>
+    <description>Canarytokens poll failed: $(canarytoken_poll.error)</description>
+  </rule>
+
+</group>
+
+<!-- hetzner2's health checks (hosts/hetzner2/health-check/health-check.ps1, decoder "health-check"),
+     which replace Pulseway. They only print changes, so every problem and recovery is worth a message. -->
+<group name="local,health_check,">
+
+  <rule id="100170" level="3">
+    <if_sid>530</if_sid>
+    <match>^ossec: output: 'health-check': </match>
+    <description>Host check $(check): $(action)</description>
+  </rule>
+
+  <rule id="100171" level="10">
+    <if_sid>100170</if_sid>
+    <match>'health-check': problem </match>
+    <description>hetzner2: $(check) failed: $(extra_data)</description>
+  </rule>
+
+  <rule id="100172" level="10">
+    <if_sid>100170</if_sid>
+    <match>'health-check': recovered </match>
+    <description>hetzner2: $(check) recovered: $(extra_data)</description>
+  </rule>
+
+  <rule id="100175" level="10">
+    <if_sid>100170</if_sid>
+    <match>'health-check': changed </match>
+    <description>hetzner2: $(check) changed: $(extra_data)</description>
   </rule>
 
 </group>
