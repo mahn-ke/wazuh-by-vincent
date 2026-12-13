@@ -23,6 +23,22 @@
   <!-- RDP is only reachable through an SSH tunnel, so vm's RDP sign-ins come from
        127.0.0.1 by design. Keep them visible, but not as critical: the tunnel already
        needs an SSH key signed by the CA. -->
+  <!-- Docker Desktop's own DockerHostDiagnostics task (runs at sign-in) writes incident logs such as
+       "host_Docker Desktop.exe.log" to AppData; the ".exe" in the name trips the stock rule -->
+  <rule id="100103" level="0">
+    <if_sid>92204</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\\+AppData\\+Local\\+DockerHostDiagnostics\\+[^\\]+\\+[^\\]+\.log$</field>
+    <description>Docker Desktop diagnostics log written to AppData</description>
+  </rule>
+
+  <!-- Every deploy's `docker login` rewrites Docker's config.json (credentials, no diff is kept).
+       Still recorded, but not as a medium alert; additions and deletions keep their stock level. -->
+  <rule id="100104" level="3">
+    <if_sid>550</if_sid>
+    <match>\.docker\config.json' modified</match>
+    <description>Docker CLI config.json rewritten (docker login)</description>
+  </rule>
+
   <rule id="100102" level="7">
     <if_sid>92656</if_sid>
     <field name="win.eventdata.targetUserName" type="pcre2">(?i)^vm$</field>
