@@ -8,7 +8,7 @@
 # instead of the manager's timeout ("escalated"); its next web scan after that, whenever it comes,
 # bans it permanently ("banned"). Neither happens if most of its recent requests in NGINX's access
 # log succeeded: then it is a real client with a burst of errors ("tolerated").
-# Users of the canary AWS key (rule 100160) are banned permanently right away.
+# Sources of rules in $PermanentRules are banned permanently right away.
 #
 # Protocol (wazuh-execd): the first stdin line is the alert with command "add" or "delete". For "add",
 # print a check_keys message naming the IP and read "continue" or "abort" back; without that message
@@ -26,7 +26,7 @@ $HistoryFile = Join-Path $ArFolder 'firewall-block-history.json'
 $AccessLog = 'C:\Users\vm\Desktop\nginx\nginx\logs\access.log'
 # Web scan rules: 100140 is 31151 with its level lowered, so the manager only notifies about repeats
 $EscalateRules = @('100140', '31151')
-# Someone used the Canarytokens AWS key from the bait .env (rule 100160): blocked for good at once
+# Rules whose sources are banned for good at once (100160 is reserved for the canary .env)
 $PermanentRules = @('100160')
 $RepeatWindowHours = 24
 $RepeatBlockHours = 24
