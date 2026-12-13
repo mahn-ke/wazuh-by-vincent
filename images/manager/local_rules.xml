@@ -1,0 +1,32 @@
+<!-- Local rules: tune the stock ruleset for hetzner2. Child rules keep matching the stock
+     rule's conditions and only change the level for the narrow case named here.
+     Eventchannel paths may arrive with doubled backslashes, hence \\+ in the patterns. -->
+<group name="local,windows,">
+
+  <!-- PowerShell writes __PSScriptPolicyTest_*.ps1 to a temp folder every time it starts,
+       which the stock Sysmon rules rate up to level 15. The GitHub runner and the Wazuh
+       agent start PowerShell all the time. -->
+  <rule id="100100" level="0">
+    <if_sid>92213, 92205</if_sid>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\\+__PSScriptPolicyTest_[^\\]+\.ps1$</field>
+    <description>PowerShell execution policy test file (written on every PowerShell start)</description>
+  </rule>
+
+  <!-- .NET Framework's native image generator writes into C:\Windows after every
+       .NET Framework update: hundreds of level-6 alerts per update -->
+  <rule id="100101" level="0">
+    <if_sid>92217</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+Windows\\+Microsoft\.NET\\+Framework(64)?\\+v4\.0\.30319\\+mscorsvw\.exe$</field>
+    <description>.NET Framework native image generation (mscorsvw.exe)</description>
+  </rule>
+
+  <!-- RDP is only reachable through an SSH tunnel, so vm's RDP sign-ins come from
+       127.0.0.1 by design. Keep them visible, but not as critical: the tunnel already
+       needs an SSH key signed by the CA. -->
+  <rule id="100102" level="7">
+    <if_sid>92656</if_sid>
+    <field name="win.eventdata.targetUserName" type="pcre2">(?i)^vm$</field>
+    <description>RDP sign-in as vm through the SSH tunnel (loopback)</description>
+  </rule>
+
+</group>
