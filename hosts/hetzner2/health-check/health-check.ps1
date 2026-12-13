@@ -79,7 +79,11 @@ foreach ($s in $Services) {
 foreach ($p in $Processes) {
     $checks.Add(@{ Name = "process-$($p.Name)"; Grace = 60; Process = $p; Test = {
         param($check)
-        $running = @(Get-Process -Name $check.Process.Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $check.Process.Path })
+        # The path from WMI: the agent may start a 32-bit PowerShell, whose Get-Process can't read the
+        # path of 64-bit processes and would report them as not running
+        $ids = @(Get-CimInstance Win32_Process -Filter "Name = '$($check.Process.Name).exe'" |
+            Where-Object { $_.ExecutablePath -eq $check.Process.Path } | ForEach-Object ProcessId)
+        $running = @($ids | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         if (-not $running) { return @{ Ok = $false; Detail = "$($check.Process.Name) is not running" } }
         # Responding is only meaningful for processes with a window; a hung one stops pumping messages
         $hung = @($running | Where-Object { $_.MainWindowHandle -ne 0 -and -not $_.Responding })
