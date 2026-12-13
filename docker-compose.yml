@@ -51,8 +51,8 @@ services:
     hostname: wazuh.manager
     # Vulnerability detection needs headroom while it updates its feed
     mem_limit: 2g
-    # Agents on this host only; enrollment (1515) has no password, so open both
-    # ports to the internet only after setting one in images/manager/ossec.conf
+    # Agents on this host only; enrollment (1515) needs WAZUH_ENROLLMENT_PASSWORD.
+    # To connect agents elsewhere, publish both ports on all interfaces and open the firewall
     ports:
       - "127.0.0.1:1514:1514"
       - "127.0.0.1:1515:1515"
@@ -61,6 +61,10 @@ services:
       INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
       API_USERNAME: wazuh-wui
       API_PASSWORD: ${WAZUH_API_PASSWORD}
+      # Agents must present it to enroll; set with set-github-secrets.sh
+      WAZUH_ENROLLMENT_PASSWORD: ${WAZUH_ENROLLMENT_PASSWORD:?set WAZUH_ENROLLMENT_PASSWORD with set-github-secrets.sh}
+      # Gotify app token from infrastructure/gotify.tf; alerts aren't pushed without it
+      GOTIFY_TOKEN: ${GOTIFY_TOKEN:-}
       # The quotes end up in filebeat.yml's hosts list
       INDEXER_URL: '"https://wazuh.indexer:9200"'
       FILEBEAT_SSL_VERIFICATION_MODE: full

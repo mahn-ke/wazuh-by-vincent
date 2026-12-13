@@ -2,3 +2,8 @@ FROM wazuh/wazuh-manager:4.14.11
 
 # The image copies everything below /wazuh-config-mount into /var/ossec on start
 COPY ossec.conf /wazuh-config-mount/etc/ossec.conf
+COPY agent.conf /wazuh-config-mount/etc/shared/default/agent.conf
+COPY --chmod=750 custom-gotify /wazuh-config-mount/integrations/custom-gotify
+
+# Runs after that copy and before the manager starts: writes the secrets from the environment
+COPY --chmod=755 10-secrets.sh /entrypoint-scripts/10-secrets.sh

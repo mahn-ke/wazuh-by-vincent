@@ -1,0 +1,121 @@
+#!/var/ossec/framework/python/bin/python3
+"""Sends a Wazuh alert to Gotify.
+
+wazuh-integratord calls this once per alert matching the <integration> block in
+ossec.conf, with the alert file, api_key and hook_url as arguments. The Gotify
+token comes from /var/ossec/etc/gotify.token (written from GOTIFY_TOKEN by
+10-secrets.sh on start), so it stays out of ossec.conf; api_key is unused.
+
+Bursts are folded: per rule and agent at most one message every THROTTLE
+seconds; the next message counts what was held back in between.
+"""
+import fcntl
+import json
+import sys
+import time
+import urllib.request
+
+TOKEN_FILE = "/var/ossec/etc/gotify.token"
+LOG_FILE = "/var/ossec/logs/integrations.log"
+STATE_FILE = "/tmp/custom-gotify-state.json"
+THROTTLE = 30 * 60
+DASHBOARD = "https://wazuh.by.vincent.mahn.ke/app/threat-hunting"
+
+
+def log(message):
+    # integratord discards the script's output
+    try:
+        with open(LOG_FILE, "a") as handle:
+            handle.write(f"{time.strftime('%Y/%m/%d %H:%M:%S')} custom-gotify: {message}\n")
+    except OSError:
+        pass
+
+
+def throttle(key, now):
+    """Returns None to hold the alert back, else how many were held back since the last message."""
+    with open(STATE_FILE, "a+") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
+        try:
+            state = json.loads(handle.read() or "{}")
+        except ValueError:
+            state = {}
+        entry = state.get(key, {"sent": 0, "held": 0})
+        if now - entry["sent"] < THROTTLE:
+            entry["held"] += 1
+            held = None
+        else:
+            held = entry["held"]
+            entry = {"sent": now, "held": 0}
+        state[key] = entry
+        # Forget keys that have been quiet for a day
+        state = {k: v for k, v in state.items() if now - v["sent"] < 86400}
+        handle.seek(0)
+        handle.truncate()
+        handle.write(json.dumps(state))
+    return held
+
+
+def main():
+    alert_file = sys.argv[1]
+    hook_url = next((arg for arg in sys.argv[2:] if arg.startswith("http")), "")
+    if not hook_url:
+        log("no hook_url argument")
+        return
+    try:
+        with open(TOKEN_FILE) as handle:
+            token = handle.read().strip()
+    except OSError:
+        token = ""
+    if not token:
+        log("no Gotify token; set GOTIFY_TOKEN")
+        return
+
+    with open(alert_file) as handle:
+        alert = json.load(handle)
+    rule = alert.get("rule", {})
+    agent = alert.get("agent", {})
+    level = int(rule.get("level", 0))
+
+    held = throttle(f"{rule.get('id')}:{agent.get('id')}", int(time.time()))
+    if held is None:
+        return
+
+    data = alert.get("data", {})
+    eventdata = data.get("win", {}).get("eventdata", {})
+    lines = [
+        f"**Agent:** {agent.get('name', '?')} ({agent.get('id', '?')})",
+        f"**Rule:** {rule.get('id')} · level {level} · {', '.join(rule.get('groups', []))}",
+    ]
+    source = data.get("srcip") or eventdata.get("ipAddress")
+    user = data.get("dstuser") or data.get("srcuser") or eventdata.get("targetUserName")
+    if source:
+        lines.append(f"**Source:** {source}")
+    if user:
+        lines.append(f"**User:** {user}")
+    if alert.get("syscheck", {}).get("path"):
+        lines.append(f"**File:** {alert['syscheck']['path']} ({alert['syscheck'].get('event', '')})")
+    if held:
+        lines.append(f"_{held} more alert(s) of this rule held back in the last {THROTTLE // 60} min_")
+    lines.append(f"[Open in Wazuh]({DASHBOARD})")
+
+    body = json.dumps({
+        "title": f"Wazuh L{level}: {rule.get('description', 'alert')}"[:250],
+        "message": "\n\n".join(lines),
+        "priority": 8 if level >= 12 else 5,
+        "extras": {"client::display": {"contentType": "text/markdown"}},
+    }).encode()
+    request = urllib.request.Request(
+        hook_url, data=body, method="POST",
+        headers={"Content-Type": "application/json", "X-Gotify-Key": token},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            response.read()
+    except Exception as error:  # integratord only logs the exit code, so say why here
+        log(f"sending failed: {error}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

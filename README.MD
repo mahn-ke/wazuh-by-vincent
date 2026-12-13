@@ -25,7 +25,11 @@ configuration to the upstream images:
 - `images/indexer`: `opensearch.yml`, and `internal_users.yml` with only `admin` and
   `kibanaserver`. `hash-passwords.sh` hashes their passwords on start.
 - `images/dashboard`: `opensearch_dashboards.yml` with TLS turned off, since NGINX serves HTTPS.
-- `images/manager`: `ossec.conf`, pointing the indexer connection at the `certs` volume.
+- `images/manager`: `ossec.conf`, pointing the indexer connection at the `certs` volume and
+  turning off the manager's scans of its own container (rootcheck, SCA, FIM); `agent.conf`, the
+  shared config of the `default` agent group; the `custom-gotify` integration; and
+  `10-secrets.sh`, which writes `WAZUH_ENROLLMENT_PASSWORD` to `etc/authd.pass` and
+  `GOTIFY_TOKEN` to `etc/gotify.token` on every start.
 
 Upgrade Wazuh by bumping the `FROM` lines of all three Dockerfiles together. Renovate
 groups them and doesn't automerge. Agents must not run a newer version than the manager.
@@ -33,8 +37,12 @@ groups them and doesn't automerge. Agents must not run a newer version than the 
 ## Secrets
 
 `set-github-secrets.sh` (in the parent folder of the org checkout) stores
-`WAZUH_INDEXER_PASSWORD` (`admin`), `WAZUH_DASHBOARD_PASSWORD` (`kibanaserver`) and
-`WAZUH_API_PASSWORD` (`wazuh-wui`) in Bitwarden and sets them as repository secrets.
+`WAZUH_INDEXER_PASSWORD` (`admin`), `WAZUH_DASHBOARD_PASSWORD` (`kibanaserver`),
+`WAZUH_API_PASSWORD` (`wazuh-wui`) and `WAZUH_ENROLLMENT_PASSWORD` (agent enrollment) in
+Bitwarden and sets them as repository secrets. The deploy fails while
+`WAZUH_ENROLLMENT_PASSWORD` is missing. `GOTIFY_TOKEN` is not set by hand:
+`infrastructure/gotify.tf` creates the Gotify app and the secret, so the first deploy after
+adding it needs a re-run.
 Every password needs an uppercase letter, a lowercase letter, a digit and a special
 character (the API requires one). Use only `._+` as special characters, because
 Wazuh's start scripts write the passwords unquoted into YAML and through `sed`.
@@ -45,9 +53,21 @@ writes the API password to its `dashboard-config` volume only once. Rotating
 `securityadmin.sh`, and rotating `WAZUH_API_PASSWORD` needs the `hosts` entry in
 `wazuh.yml` removed. Recreating the volumes also works, but it loses all data.
 
+## Alerts
+
+Alerts of level 10 and above go to the `wazuh` app on
+[notifications.by.vincent.mahn.ke](https://notifications.by.vincent.mahn.ke) through
+`images/manager/custom-gotify`. Per rule and agent it sends at most one message every 30
+minutes; the next one says how many were held back. It logs failures to
+`/var/ossec/logs/integrations.log` in the manager container.
+
 ## Agents
 
-The Windows Server host runs the Wazuh agent, which reports to `127.0.0.1`. To
-connect agents on other machines, first set an enrollment password
-(`<auth><use_password>`) in `images/manager/ossec.conf`. Then publish `1514` and
-`1515` on all interfaces and open them in the firewall.
+The Windows Server host runs the Wazuh agent, which reports to `127.0.0.1`. Its group
+`default` gets `images/manager/agent.conf`: Sysmon's event log, and file integrity
+monitoring with diffs for the NGINX configuration and Docker Desktop's config files
+(no diffs for files holding credentials). Sysmon itself is installed on the host by hand.
+
+Agents enroll with `WAZUH_ENROLLMENT_PASSWORD` (`agent-auth -P`, or `WAZUH_REGISTRATION_PASSWORD`
+in the installer). To connect agents on other machines, publish `1514` and `1515` on all
+interfaces and open them in the firewall.
