@@ -26,6 +26,7 @@ LOG_FILE = "/var/ossec/logs/integrations.log"
 STATE_FILE = "/tmp/custom-gotify-state.json"
 THROTTLE = 30 * 60
 DASHBOARD = "https://wazuh.by.vincent.mahn.ke/app/threat-hunting"
+DISCOVER = "https://wazuh.by.vincent.mahn.ke/app/data-explorer/discover"
 INDEX_PATTERN = "wazuh-alerts-*"
 # Rison's own syntax characters stay readable in the link; everything else is percent-encoded
 RISON_SAFE = "!'(),:*$-_.~"
@@ -51,6 +52,8 @@ def rison(value):
         return "!t"
     if value is False:
         return "!f"
+    if isinstance(value, (int, float)):
+        return str(value)
     if isinstance(value, dict):
         return "(" + ",".join(f"{rison(k)}:{rison(v)}" for k, v in value.items()) + ")"
     if isinstance(value, list):
@@ -62,7 +65,11 @@ def rison(value):
 
 
 def alert_link(alert):
-    """Threat Hunting's events view, filtered to this alert's id, an hour either side of it."""
+    """Discover on wazuh-alerts-*, searching for this alert's id an hour either side of it.
+
+    Not Threat Hunting: it resets its filters and time range when opened from a link. Discover takes
+    them from _g (time), _q (query) and _a (index pattern, columns).
+    """
     alert_id = alert.get("id")
     if not alert_id:
         return DASHBOARD
@@ -71,18 +78,17 @@ def alert_link(alert):
     except (KeyError, ValueError):
         when = datetime.now(timezone.utc)
     stamp = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    query = {"match_phrase": {"id": {"query": alert_id}}}
-    state = {
-        "filters": [{
-            "$state": {"store": "globalState"},
-            "meta": {"alias": None, "disabled": False, "index": INDEX_PATTERN, "key": "id", "negate": False,
-                     "params": {"query": alert_id}, "type": "phrase"},
-            "query": query,
-        }],
-        "time": {"from": stamp(when - timedelta(hours=1)), "to": stamp(when + timedelta(hours=1))},
+    app = {
+        "discover": {"columns": ["rule.description", "rule.level", "rule.id", "agent.name", "data.srcip"],
+                     "isDirty": False, "sort": []},
+        "metadata": {"indexPattern": INDEX_PATTERN, "view": "discover"},
     }
-    encoded = urllib.parse.quote(rison(state), safe=RISON_SAFE)
-    return f"{DASHBOARD}#/overview/?tab=general&tabView=events&_g={encoded}"
+    global_state = {"filters": [], "refreshInterval": {"pause": True, "value": 0},
+                    "time": {"from": stamp(when - timedelta(hours=1)), "to": stamp(when + timedelta(hours=1))}}
+    query = {"filters": [], "query": {"language": "kuery", "query": f'id:"{alert_id}"'}}
+    parts = "&".join(f"{key}={urllib.parse.quote(rison(value), safe=RISON_SAFE)}"
+                     for key, value in (("_a", app), ("_g", global_state), ("_q", query)))
+    return f"{DISCOVER}#?{parts}"
 
 
 def ssl_context():
