@@ -62,6 +62,17 @@ Alerts of level 10 and above go to the `wazuh` app on
 minutes; the next one says how many were held back. It logs failures to
 `/var/ossec/logs/integrations.log` in the manager container.
 
+## Active response
+
+`firewall-block` (`hosts/hetzner2/active-response/`) blocks a source IP in hetzner2's Windows
+Firewall: for 10 minutes after web scanning (rules 31151, 31152, 31153, 31161), for an hour after
+repeated failed SSH connections (100113) or Windows logons (60204). It never blocks the address
+`der.rechner.von.vincent.mahn.ke` resolves to at that moment (home, DynDNS; for IPv6 its /64), and
+blocks nothing while that name doesn't resolve. Loopback, private ranges and the server's own
+addresses are skipped too. Blocks are firewall rules in the group "Wazuh active response"; it logs
+to `active-responses.log` in the agent folder. The script is not deployed by the workflow: copy
+both files to `C:\Program Files (x86)\ossec-agent\active-response\bin` after changing them.
+
 ## Agents
 
 The Windows Server host runs the Wazuh agent, which reports to `127.0.0.1`. Its group
