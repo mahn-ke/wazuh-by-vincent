@@ -218,6 +218,24 @@ services:
         volume:
           nocopy: true
 
+  # One-shot: imports images/dashboard/saved-objects.ndjson (the "Alert severity" dashboard) with
+  # overwrite, so changes made only in the UI are reset on deploy; save copies under other ids instead
+  saved-objects:
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest
+    environment:
+      INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        set -euo pipefail
+        curl -fsS -u "admin:$${INDEXER_PASSWORD}" -H 'osd-xsrf: true' \
+          -X POST 'http://wazuh.dashboard:5601/api/saved_objects/_import?overwrite=true' \
+          -F file=@/usr/share/wazuh-dashboard/saved-objects.ndjson \
+          | grep -q '"success":true'
+    depends_on:
+      dashboard:
+        condition: service_healthy
+
   # Deletes alert and archive indices after 14 days; the host has little free disk space
   retention:
     image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest
