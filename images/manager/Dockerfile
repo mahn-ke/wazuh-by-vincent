@@ -7,3 +7,6 @@ COPY --chmod=750 custom-gotify /wazuh-config-mount/integrations/custom-gotify
 
 # Runs after that copy and before the manager starts: writes the secrets from the environment
 COPY --chmod=755 10-secrets.sh /entrypoint-scripts/10-secrets.sh
+
+# Rules for the hetzner2-docker agent's Docker events (etc/rules loads every file in it)
+COPY docker_rules.xml /wazuh-config-mount/etc/rules/docker_rules.xml

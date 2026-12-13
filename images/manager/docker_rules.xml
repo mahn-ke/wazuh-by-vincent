@@ -1,0 +1,15 @@
+<!-- Docker events from the hetzner2-docker agent. Stock rule 87907 alerts at level 3 on every
+     exec_start, and container healthchecks are execs: about 9,500 alerts an hour on hetzner2.
+     Healthchecks show up in two shapes:
+       CMD-SHELL: "exec_start: /bin/sh -c <command>"  (a manual `docker exec x sh -c ...` shows "sh -c")
+       CMD:       "exec_start: <binary> <args>"      (the probe binaries used by the compose files)
+     Interactive shells (`docker exec -it x sh`, stock 87908, level 5) and other execs still alert. -->
+<group name="local,docker,">
+
+  <rule id="100120" level="0">
+    <if_sid>87907</if_sid>
+    <field name="docker.Action" type="pcre2">^exec_start: (/bin/sh -c |curl |wget |redis-cli |mysqladmin |python3? |/healthcheck\.sh|/usr/local/bin/cloud/healthcheck\.sh|/mailpit )</field>
+    <description>Docker: healthcheck in $(docker.Actor.Attributes.name)</description>
+  </rule>
+
+</group>

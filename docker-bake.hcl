@@ -1,5 +1,5 @@
 group "default" {
-  targets = ["indexer", "dashboard", "manager"]
+  targets = ["indexer", "dashboard", "manager", "docker-agent"]
 }
 
 target "_common" {
@@ -25,4 +25,10 @@ target "manager" {
   inherits = ["_common"]
   context  = "images/manager"
   tags     = ["ghcr.io/mahn-ke/wazuh-by-vincent/manager:latest"]
+}
+
+target "docker-agent" {
+  inherits = ["_common"]
+  context  = "images/docker-agent"
+  tags     = ["ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest"]
 }
