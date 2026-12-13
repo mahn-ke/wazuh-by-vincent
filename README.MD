@@ -75,6 +75,15 @@ agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, 
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
 
+## Severity dashboard
+
+"Alert severity" (Dashboards) stacks alerts over time by level band: Info 0–3 (grey), Low 4–6 (green),
+Medium 7–9 (yellow), High 10–11 (orange), Critical 12+ (red); level 10 and up go to Gotify. Below it,
+the saved search "Alerts that notify (level 10+)". They live in `images/dashboard/saved-objects.ndjson`;
+the `saved-objects` one-shot imports them with overwrite on every deploy, so edits made only in the UI
+are reset. Change them in the UI, export them (Stack Management → Saved objects, without the
+`wazuh-alerts-*` index pattern, which Wazuh manages) and commit the file.
+
 ## Active response
 
 `firewall-block` (`hosts/hetzner2/active-response/`) blocks a source IP in hetzner2's Windows

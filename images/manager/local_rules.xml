@@ -146,6 +146,15 @@
     <group>web_scan,recon,</group>
   </rule>
 
+  <!-- Uptime Kuma checks the services from hetzner2's own address; some of them answer / with 4xx by
+       design. Only that source with Uptime Kuma's user agent; other 4xx from the host still count. -->
+  <rule id="100144" level="0">
+    <if_sid>31101</if_sid>
+    <srcip>88.99.215.101</srcip>
+    <match>"Uptime-Kuma/</match>
+    <description>Uptime Kuma check answered with a 4xx</description>
+  </rule>
+
   <!-- 502 and 504: a backend behind NGINX is down or slow. Uptime monitoring reports outages already.
        500, 501 and 503 keep their stock rules: a 500 can be a request that broke an app. -->
   <rule id="100141" level="0">
