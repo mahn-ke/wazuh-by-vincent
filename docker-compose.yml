@@ -146,6 +146,40 @@ services:
           - wazuh.indexer
     restart: unless-stopped
 
+  # Read-only view of the Docker API for docker-agent: events, ping and version, nothing that changes anything
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:3.4@sha256:ce56048233667f37a67c5b5696782b513b14d3af22843db82bec9b2eb810b3c1
+    mem_limit: 64m
+    environment:
+      EVENTS: 1
+      PING: 1
+      VERSION: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: unless-stopped
+
+  # Linux agent "hetzner2-docker" for the containers, which the Windows agent can't see:
+  # reports Docker events (start, stop, die, exec, pulls, ...)
+  docker-agent:
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest
+    hostname: hetzner2-docker
+    mem_limit: 256m
+    environment:
+      WAZUH_MANAGER_SERVER: wazuh.manager
+      WAZUH_AGENT_NAME: hetzner2-docker
+      WAZUH_REGISTRATION_PASSWORD: ${WAZUH_ENROLLMENT_PASSWORD}
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+    volumes:
+      # Keeps the agent's key across deploys, so it isn't enrolled again as a new agent
+      - docker-agent-etc:/var/ossec/etc
+    depends_on:
+      manager:
+        condition: service_started
+      docker-socket-proxy:
+        condition: service_started
+    restart: unless-stopped
+
   # Creates the TLS certificates of indexer, manager and dashboard once; later deploys keep them
   certs:
     image: wazuh/wazuh-certs-generator:0.0.5
@@ -239,3 +273,4 @@ volumes:
   wodles:
   filebeat-etc:
   filebeat-var:
+  docker-agent-etc:
