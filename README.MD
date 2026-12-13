@@ -69,8 +69,7 @@ minutes; the next one says how many were held back. It logs failures to
 `/var/ossec/logs/integrations.log` in the manager container.
 
 Web scans (stock 31151, many 4xx from one source) are lowered to level 7 by local rule 100140, since
-active response blocks them anyway: Gotify only hears about a scanner that comes back (100151, see
-below), or about one that is banned for good (100154). `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
+active response blocks them anyway: repeat offenders are banned longer (100151, 100154, see below), also without a message. `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
 reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself, and the
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
@@ -81,12 +80,12 @@ notify.
 `firewall-block` (`hosts/hetzner2/active-response/`) blocks a source IP in hetzner2's Windows
 Firewall: for 10 minutes after web scanning (rules 100140, 31152, 31153, 31161), for an hour after
 repeated failed SSH connections (100113) or Windows logons (60204). A source blocked for a 400 flood
-(100140) a second time within 24 hours is blocked for 24 hours and reported to Gotify (100151), unless
+(100140) a second time within 24 hours is blocked for 24 hours (100151), unless
 at least half of its requests in NGINX's current access log succeeded: then it is a real client and
 only gets the 10 minutes (100152). The script keeps those block times in
 `active-response\firewall-block-history.json` in the agent folder, and removes a 24-hour block the
 next time it runs after the block expired. A source that scans again after that 24-hour ban is
-banned for good (100154), and so is anyone who uses the canary AWS key (100160, below). Permanent
+banned for good (100154). Both are routine and send no Gotify message. Permanent
 bans are firewall rules whose description ends in "permanent"; delete the rule to lift one. It never blocks the address
 `der.rechner.von.vincent.mahn.ke` resolves to at that moment (home, DynDNS; for IPv6 its /64), and
 blocks nothing while that name doesn't resolve. Loopback, private ranges and the server's own
@@ -113,23 +112,12 @@ interfaces and open them in the firewall.
 ## Canary .env
 
 NGINX's default HTTPS server (requests by IP or for unknown names, which otherwise get 444) answers
-`.env` requests (`/.env`, `/.env.bak`, `/api/.env`, ...) with `C:\Users\vm\Desktop\nginx\canary\bait.env`:
-a Laravel-style file holding a [Canarytokens](https://canarytokens.org) AWS key. Scanners that harvest
-such files test the keys; Canarytokens records every use with the caller's IP.
-`images/manager/canarytoken-poll` asks Canarytokens for new uses every 2 minutes (the "canarytoken"
-command wodle). A use alerts at level 12 (100160) and active response bans the caller on hetzner2 for
-good. Who fetched the bait is logged as 100143 (level 6).
-
-Set up by hand (`hosts/hetzner2/nginx/`): `canary.conf` goes to NGINX's `conf` folder and is included
-in the default server, whose `return 444` sits in `location /`. Without `bait.env`, `.env` requests get
-444 like before. To arm it:
-
-1. Create an "AWS API key" token on [canarytokens.org](https://canarytokens.org). It insists on an
-   email address or webhook to notify; Wazuh needs neither, so your email address is fine.
-2. Copy `bait.env.template` to `C:\Users\vm\Desktop\nginx\canary\bait.env` and put the token's
-   `aws_access_key_id` and `aws_secret_access_key` in it.
-3. Store the token's manage link: `./set-github-secrets.sh mahn-ke/wazuh-by-vincent
-   CANARYTOKEN_MANAGE_URL -`, then re-run the deploy. Without the secret the poller does nothing.
+`.env` requests (`/.env`, `/.env.bak`, `/api/.env`, ...) with `C:\Users\vm\Desktop\nginx\canary\bait.env`.
+Who fetched it is logged as 100143 (level 6). Set up by hand (`hosts/hetzner2/nginx/`): `canary.conf`
+goes to NGINX's `conf` folder and is included in the default server, whose `return 444` sits in
+`location /`. Without `bait.env`, `.env` requests get 444 like before. The decoy credentials in it, and
+the self-hosted listener that bans whoever uses them (through `firewall-block`'s permanent rules,
+100160), are not built yet.
 
 ## Health checks
 

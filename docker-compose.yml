@@ -65,8 +65,6 @@ services:
       WAZUH_ENROLLMENT_PASSWORD: ${WAZUH_ENROLLMENT_PASSWORD:?set WAZUH_ENROLLMENT_PASSWORD with set-github-secrets.sh}
       # Gotify app token from infrastructure/gotify.tf; alerts aren't pushed without it
       GOTIFY_TOKEN: ${GOTIFY_TOKEN:-}
-      # Manage link of the canary AWS key in hetzner2's bait .env; set with set-github-secrets.sh
-      CANARYTOKEN_MANAGE_URL: ${CANARYTOKEN_MANAGE_URL:-}
       # The quotes end up in filebeat.yml's hosts list
       INDEXER_URL: '"https://wazuh.indexer:9200"'
       FILEBEAT_SSL_VERIFICATION_MODE: full
