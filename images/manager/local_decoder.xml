@@ -24,3 +24,24 @@
   <regex>^(\S+) \S+ \S+ [\S+ \S\d+]  (\d+) "</regex>
   <order>srcip, id</order>
 </decoder>
+
+<!-- hetzner2's firewall-block active response (hosts/hetzner2/active-response/firewall-block.ps1):
+       2026/12/13 20:01:02 firewall-block: blocked 198.51.100.7 for rule 100140 (...)
+     action is blocked, unblocked, skipped, escalated, tolerated, kept, expired or error. -->
+<decoder name="firewall-block">
+  <prematch>^\d\d\d\d/\d\d/\d\d \d\d:\d\d:\d\d firewall-block: </prematch>
+</decoder>
+
+<decoder name="firewall-block-error">
+  <parent>firewall-block</parent>
+  <prematch offset="after_parent">^error - </prematch>
+  <regex offset="after_parent">^(error) - (\.+)$</regex>
+  <order>action, extra_data</order>
+</decoder>
+
+<decoder name="firewall-block-action">
+  <parent>firewall-block</parent>
+  <regex offset="after_parent">^(\w+) (\S+)</regex>
+  <order>action, srcip</order>
+</decoder>
+
