@@ -4,6 +4,8 @@ services:
   dashboard:
     image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest
     hostname: wazuh.dashboard
+    # Caps keep Wazuh from exhausting the Docker VM, which every other service on the host shares
+    mem_limit: 1g
     ports:
       - "127.0.0.1:5601:5601"
     environment:
@@ -47,6 +49,8 @@ services:
   manager:
     image: ghcr.io/mahn-ke/wazuh-by-vincent/manager:latest
     hostname: wazuh.manager
+    # Vulnerability detection needs headroom while it updates its feed
+    mem_limit: 2g
     # Agents on this host only; enrollment (1515) has no password, so open both
     # ports to the internet only after setting one in images/manager/ossec.conf
     ports:
@@ -101,6 +105,8 @@ services:
   indexer:
     image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest
     hostname: wazuh.indexer
+    # 1 GB Java heap plus off-heap memory
+    mem_limit: 2g
     environment:
       OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
       INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
