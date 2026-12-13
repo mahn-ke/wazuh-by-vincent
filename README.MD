@@ -6,11 +6,8 @@ manager, indexer and dashboard as a single node, following
 
 ## Logging in
 
-User `admin`; the password is Terraform-generated:
-
-```sh
-terraform -chdir=infrastructure output -raw dashboard_admin_password
-```
+User `admin`, with the password `WAZUH_INDEXER_PASSWORD` from Bitwarden
+(`Services/Webservice/GitHub Builds/mahn-ke/wazuh-by-vincent`).
 
 ## Containers
 
@@ -35,10 +32,12 @@ groups them and doesn't automerge. Agents must not run a newer version than the 
 
 ## Secrets
 
-`infrastructure/secrets.tf` generates `WAZUH_INDEXER_PASSWORD` (`admin`),
-`WAZUH_DASHBOARD_PASSWORD` (`kibanaserver`) and `WAZUH_API_PASSWORD` (`wazuh-wui`)
-as Actions secrets. They use only `._+` as special characters, because Wazuh's start
-scripts write them unquoted into YAML and through `sed`.
+`set-github-secrets.sh` (in the parent folder of the org checkout) stores
+`WAZUH_INDEXER_PASSWORD` (`admin`), `WAZUH_DASHBOARD_PASSWORD` (`kibanaserver`) and
+`WAZUH_API_PASSWORD` (`wazuh-wui`) in Bitwarden and sets them as repository secrets.
+Every password needs an uppercase letter, a lowercase letter, a digit and a special
+character (the API requires one). Use only `._+` as special characters, because
+Wazuh's start scripts write the passwords unquoted into YAML and through `sed`.
 
 The indexer reads `internal_users.yml` only on its first start, and the dashboard
 writes the API password to its `dashboard-config` volume only once. Rotating
