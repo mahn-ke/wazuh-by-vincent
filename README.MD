@@ -111,13 +111,24 @@ interfaces and open them in the firewall.
 
 ## Canary .env
 
-NGINX's default HTTPS server (requests by IP or for unknown names, which otherwise get 444) answers
-`.env` requests (`/.env`, `/.env.bak`, `/api/.env`, ...) with `C:\Users\vm\Desktop\nginx\canary\bait.env`.
-Who fetched it is logged as 100143 (level 6). Set up by hand (`hosts/hetzner2/nginx/`): `canary.conf`
-goes to NGINX's `conf` folder and is included in the default server, whose `return 444` sits in
-`location /`. Without `bait.env`, `.env` requests get 444 like before. The decoy credentials in it, and
-the self-hosted listener that bans whoever uses them (through `firewall-block`'s permanent rules,
-100160), are not built yet.
+NGINX's default HTTPS server (requests by IP or for unknown names, which otherwise get 444) passes
+`.env` requests (`/.env`, `/.env.bak`, `/api/.env`, ...) to
+[canarytokens-by-vincent](https://github.com/mahn-ke/canarytokens-by-vincent), which answers with a
+Laravel-style `.env` holding a decoy SMTP login made for that one fetch. The same service listens on
+port 587 (through NGINX's stream proxy) and reports to the manager's syslog listener (514/udp, only from
+the Docker networks; containers join `wazuh_default`):
+
+| Rule | Level | Event |
+|---|---|---|
+| 100163 | 6 | bait handed out (srcip: the fetcher) |
+| 100160 | 12 | someone logged in with a decoy: banned for good |
+| 100162 | 7 | the IP that fetched that decoy: banned for good |
+| 100164 | 7 | mail sent with a decoy login (swallowed, never relayed) |
+| 100161 | 5 | an SMTP login that is no decoy |
+
+The NGINX parts are set up by hand (`hosts/hetzner2/nginx/`): `canary.conf` goes to NGINX's `conf`
+folder and is included in the default server, whose `return 444` sits in `location /`;
+`canary-smtp.conf` goes to `conf\stream`. While the service is down, `.env` requests get 444 as before.
 
 ## Health checks
 

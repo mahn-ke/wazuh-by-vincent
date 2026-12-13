@@ -58,3 +58,10 @@
   <order>action, check, extra_data</order>
 </decoder>
 
+<!-- canarytokens-by-vincent's SMTP canary, as syslog from its container:
+       Dec 13 21:00:00 canarytokens smtp-canary: {"canary":{"event":"decoy_used",...},"srcip":"203.0.113.5"} -->
+<decoder name="smtp-canary">
+  <program_name>^smtp-canary$</program_name>
+  <plugin_decoder>JSON_Decoder</plugin_decoder>
+</decoder>
+

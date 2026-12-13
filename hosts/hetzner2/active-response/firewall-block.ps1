@@ -26,8 +26,8 @@ $HistoryFile = Join-Path $ArFolder 'firewall-block-history.json'
 $AccessLog = 'C:\Users\vm\Desktop\nginx\nginx\logs\access.log'
 # Web scan rules: 100140 is 31151 with its level lowered, so the manager only notifies about repeats
 $EscalateRules = @('100140', '31151')
-# Rules whose sources are banned for good at once (100160 is reserved for the canary .env)
-$PermanentRules = @('100160')
+# Rules whose sources are banned for good at once: the SMTP canary's decoy user (100160) and fetcher (100162)
+$PermanentRules = @('100160', '100162')
 $RepeatWindowHours = 24
 $RepeatBlockHours = 24
 
