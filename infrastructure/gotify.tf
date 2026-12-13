@@ -14,4 +14,10 @@ resource "github_actions_secret" "gotify_token" {
   repository      = "wazuh-by-vincent"
   secret_name     = "GOTIFY_TOKEN"
   plaintext_value = gotify_application.wazuh.token
+
+  # Gotify only returns the token when it creates the app; the provider's refresh reads it
+  # back as empty and would then blank the secret on every later apply
+  lifecycle {
+    ignore_changes = [plaintext_value]
+  }
 }
