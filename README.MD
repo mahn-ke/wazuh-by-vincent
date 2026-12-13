@@ -65,9 +65,13 @@ minutes; the next one says how many were held back. It logs failures to
 ## Agents
 
 The Windows Server host runs the Wazuh agent, which reports to `127.0.0.1`. Its group
-`default` gets `images/manager/agent.conf`: Sysmon's event log, and file integrity
-monitoring with diffs for the NGINX configuration and Docker Desktop's config files
-(no diffs for files holding credentials). Sysmon itself is installed on the host by hand.
+`default` gets `images/manager/agent.conf`: the Sysmon, OpenSSH, Defender and Windows PowerShell
+(script blocks, 4104) event logs, NGINX's access and error logs, and file integrity monitoring
+with diffs for the NGINX configuration and Docker Desktop's config files (no diffs for files
+holding credentials). Set up on the host by hand: Sysmon, and script block logging
+(`HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging`,
+`EnableScriptBlockLogging` = 1). `images/manager/local_decoder.xml` decodes NGINX's custom `main`
+log format, and `local_rules.xml` covers Windows OpenSSH, which the stock syslog rules don't.
 
 Agents enroll with `WAZUH_ENROLLMENT_PASSWORD` (`agent-auth -P`, or `WAZUH_REGISTRATION_PASSWORD`
 in the installer). To connect agents on other machines, publish `1514` and `1515` on all
