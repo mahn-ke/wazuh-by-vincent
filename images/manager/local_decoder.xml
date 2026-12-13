@@ -1,0 +1,26 @@
+<!-- NGINX access.log in the "main" format from nginx.conf, which puts the status before the request:
+       203.0.113.7 - - [13/Dec/2026:10:14:50 +0100]  200 "GET / HTTP/1.1" 31547 "-" "agent" "..."
+     The stock web-accesslog decoder expects the combined format and doesn't match it. As type
+     web-log, these lines reach the stock web rules (31100+: 400 floods, SQL injection, XSS, scans). -->
+<decoder name="nginx-main-accesslog">
+  <type>web-log</type>
+  <prematch>^\S+ \S+ \S+ [\S+ \S\d+]  \d+ "</prematch>
+</decoder>
+
+<decoder name="nginx-main-accesslog-request">
+  <type>web-log</type>
+  <parent>nginx-main-accesslog</parent>
+  <!-- Wazuh takes the first child whose prematch matches; without one this child would also
+       swallow the junk lines below and then fail its regex -->
+  <prematch offset="after_parent">^\w+ \S+ HTTP\S+" </prematch>
+  <regex>^(\S+) \S+ \S+ [\S+ \S\d+]  (\d+) "(\w+) (\S+) HTTP\S+" </regex>
+  <order>srcip, id, protocol, url</order>
+</decoder>
+
+<!-- Junk instead of an HTTP request line (TLS to port 80, scanners): keep source and status -->
+<decoder name="nginx-main-accesslog-other">
+  <type>web-log</type>
+  <parent>nginx-main-accesslog</parent>
+  <regex>^(\S+) \S+ \S+ [\S+ \S\d+]  (\d+) "</regex>
+  <order>srcip, id</order>
+</decoder>
