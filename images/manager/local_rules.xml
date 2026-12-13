@@ -64,6 +64,14 @@
     <description>SecEdit policy export by the Wazuh agent's CIS benchmark scan</description>
   </rule>
 
+  <!-- The health check (hosts/hetzner2/health-check) lists processes every minute, which 91815 reports
+       from its PowerShell script block log. Only that file, which only admins can change and FIM watches. -->
+  <rule id="100109" level="0">
+    <if_sid>91815</if_sid>
+    <field name="win.eventdata.path" type="pcre2">(?i)^C:\\+Program Files \(x86\)\\+ossec-agent\\+health-check\\+health-check\.ps1$</field>
+    <description>Process listing by hetzner2's health check</description>
+  </rule>
+
   <!-- Shutdowns and restarts (Pulseway used to report them). Planned ones say who and why. -->
   <rule id="100107" level="10">
     <if_sid>67018</if_sid>
