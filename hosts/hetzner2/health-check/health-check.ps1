@@ -8,7 +8,7 @@
 #   changed <check>: <detail>     something that has no good or bad state changed (the IP addresses)
 # Nothing is printed while everything stays the same.
 #
-# Not here: host offline (the manager runs on this host; Uptime Kuma watches the services from
+# Not here: the canary's bait over HTTP (Uptime Kuma checks canarytokens.by.vincent.mahn.ke/healthz), host offline (the manager runs on this host; Uptime Kuma watches the services from
 # outside), *.by.vincent.mahn.ke availability (Uptime Kuma), shutdowns (System event log, rules
 # 100173/100174).
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,11 @@ $checks.Add(@{ Name = 'memory'; Grace = 60; Test = {
 } })
 
 $checks.Add(@{ Name = 'cpu'; Grace = 300; Test = {
-    $samples = (Get-Counter '\Process(*)\% Processor Time' -SampleInterval 2 -MaxSamples 1).CounterSamples
+    # A process that exits while it is sampled makes Get-Counter fail ("The data in one of the
+    # performance counter samples is not valid") about one run in four: take the valid samples instead
+    $samples = @((Get-Counter '\Process(*)\% Processor Time' -SampleInterval 2 -MaxSamples 1 -ErrorAction SilentlyContinue).CounterSamples |
+        Where-Object { $_.Status -eq 0 })
+    if (-not $samples) { throw 'no valid CPU samples' }
     $busy = ($samples | Where-Object { $_.InstanceName -notmatch $CpuIgnoredProcesses } | Measure-Object CookedValue -Sum).Sum /
         [Environment]::ProcessorCount
     @{ Ok = $busy -le $CpuMaxPercent; Detail = ('{0:N0}% busy without Folding@home, threshold {1}%' -f $busy, $CpuMaxPercent) }
@@ -83,6 +87,22 @@ foreach ($p in $Processes) {
         @{ Ok = $true; Detail = "$($check.Process.Name) is running" }
     } })
 }
+
+# The SMTP canary (canarytokens-by-vincent) end to end: NGINX's stream proxy on 587, then the container.
+# Only reads the greeting; no login, so the canary reports nothing.
+$checks.Add(@{ Name = 'smtp-canary'; Grace = 120; Test = {
+    $client = [Net.Sockets.TcpClient]::new()
+    try {
+        if (-not $client.ConnectAsync('127.0.0.1', 587).Wait(5000)) { return @{ Ok = $false; Detail = 'port 587 does not accept connections' } }
+        $stream = $client.GetStream(); $stream.ReadTimeout = 5000
+        $greeting = [IO.StreamReader]::new($stream).ReadLine()
+        $stream.Write([Text.Encoding]::ASCII.GetBytes("QUIT`r`n"), 0, 6)
+        @{ Ok = "$greeting".StartsWith('220 '); Detail = "port 587 greets with: $greeting" }
+    } catch {
+        $reason = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+        @{ Ok = $false; Detail = "port 587: $reason" }
+    } finally { $client.Dispose() }
+} })
 
 foreach ($u in $Urls) {
     $checks.Add(@{ Name = "url-$($u.Name)"; Grace = 300; Url = $u; Test = {

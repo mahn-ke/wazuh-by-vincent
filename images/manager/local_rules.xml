@@ -189,7 +189,8 @@
     <description>Repeat web scan from $(srcip), not escalated: most of its recent requests succeeded</description>
   </rule>
 
-  <rule id="100153" level="5">
+  <!-- A ban that could not be carried out (also for the canary): worth a message -->
+  <rule id="100153" level="10">
     <if_sid>100150</if_sid>
     <match>firewall-block: error - </match>
     <description>firewall-block failed: $(extra_data)</description>
@@ -239,7 +240,9 @@
     <description>Bait .env with a decoy SMTP login handed to $(srcip) ($(canary.path))</description>
   </rule>
 
-  <rule id="100160" level="12">
+  <!-- Hits are what the canary is for: banned and recorded, but no Gotify message. Problems with the
+       canary itself do notify: the smtp-canary host check (100171), a failed ban (100153). -->
+  <rule id="100160" level="9">
     <decoded_as>smtp-canary</decoded_as>
     <field name="canary.event">^decoy_used$</field>
     <description>Decoy SMTP login from the bait .env used from $(srcip) (fetched by $(canary.fetched_ip) at $(canary.fetched_at)): banned permanently</description>
