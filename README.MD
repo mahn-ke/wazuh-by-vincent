@@ -103,7 +103,17 @@ with diffs for the NGINX configuration and Docker Desktop's config files (no dif
 holding credentials). Set up on the host by hand: Sysmon, and script block logging
 (`HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging`,
 `EnableScriptBlockLogging` = 1). `images/manager/local_decoder.xml` decodes NGINX's custom `main`
-log format, and `local_rules.xml` covers Windows OpenSSH, which the stock syslog rules don't.
+log format, which is also set by hand in the host's `nginx.conf`; it logs `"$host"` right after the
+status, so web alerts carry the targeted service in `data.http_host`:
+
+```nginx
+log_format   main '$remote_addr - $remote_user [$time_local]  $status '
+  '"$host" "$request" $body_bytes_sent "$http_referer" '
+  '"$http_user_agent" "$http_x_forwarded_for"';
+```
+
+`hosts/hetzner2/nginx/log-host.sh` makes that change over SSH (backup, `nginx -t`, reload).
+Lines without the host (the format before) still decode, just without `http_host`. Also, `local_rules.xml` covers Windows OpenSSH, which the stock syslog rules don't.
 
 Agents enroll with `WAZUH_ENROLLMENT_PASSWORD` (`agent-auth -P`, or `WAZUH_REGISTRATION_PASSWORD`
 in the installer). To connect agents on other machines, publish `1514` and `1515` on all
