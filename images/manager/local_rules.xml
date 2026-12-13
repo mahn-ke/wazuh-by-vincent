@@ -20,9 +20,6 @@
     <description>.NET Framework native image generation (mscorsvw.exe)</description>
   </rule>
 
-  <!-- RDP is only reachable through an SSH tunnel, so vm's RDP sign-ins come from
-       127.0.0.1 by design. Keep them visible, but not as critical: the tunnel already
-       needs an SSH key signed by the CA. -->
   <!-- Docker Desktop's own DockerHostDiagnostics task (runs at sign-in) writes incident logs such as
        "host_Docker Desktop.exe.log" to AppData; the ".exe" in the name trips the stock rule -->
   <rule id="100103" level="0">
@@ -39,10 +36,21 @@
     <description>Docker CLI config.json rewritten (docker login)</description>
   </rule>
 
+  <!-- RDP is only reachable through an SSH tunnel, so vm's RDP sign-ins come from
+       127.0.0.1 by design. Keep them visible, but not as critical: the tunnel already
+       needs an SSH key signed by the CA. -->
   <rule id="100102" level="7">
     <if_sid>92656</if_sid>
     <field name="win.eventdata.targetUserName" type="pcre2">(?i)^vm$</field>
     <description>RDP sign-in as vm through the SSH tunnel (loopback)</description>
+  </rule>
+
+  <!-- The agent itself starts cmd.exe for its command-type log sources and FIM diffs ("fc /n");
+       the stock rules flag every one of them -->
+  <rule id="100105" level="0">
+    <if_sid>92052, 92032</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)\\+ossec-agent\\+wazuh-agent\.exe$</field>
+    <description>cmd.exe started by the Wazuh agent</description>
   </rule>
 
 </group>
@@ -77,6 +85,70 @@
     <if_matched_sid>100112</if_matched_sid>
     <description>sshd: many failed or aborted connections in 2 minutes (possible brute force)</description>
     <group>authentication_failures,</group>
+  </rule>
+
+</group>
+
+<!-- NGINX: the entry point for every service on the host -->
+<group name="local,web,nginx,">
+
+  <!-- Web scans (a source with many 4xx in 90 s) are blocked for 10 minutes by active response on this
+       rule. Gotify only hears about sources that come back (100151), so this is not level 10. -->
+  <rule id="100140" level="7">
+    <if_sid>31151</if_sid>
+    <description>Multiple web server 400 error codes from same source ip (blocked for 10 minutes).</description>
+    <mitre>
+      <id>T1595.002</id>
+    </mitre>
+    <group>web_scan,recon,</group>
+  </rule>
+
+  <!-- 502 and 504: a backend behind NGINX is down or slow. Uptime monitoring reports outages already.
+       500, 501 and 503 keep their stock rules: a 500 can be a request that broke an app. -->
+  <rule id="100141" level="0">
+    <if_sid>31120</if_sid>
+    <id>^502|^504</id>
+    <description>Web server 502/504: backend unavailable (reported by uptime monitoring)</description>
+  </rule>
+
+  <!-- A TLS client sent a handshake OpenSSL rejects (such as a malformed key share). NGINX logs a few
+       of these at [crit] although the client caused them and nothing on the server failed. -->
+  <rule id="100142" level="0">
+    <if_sid>31303</if_sid>
+    <match>SSL_do_handshake() failed</match>
+    <description>NGINX: TLS handshake rejected (client-side error)</description>
+  </rule>
+
+</group>
+
+<!-- What hetzner2's firewall-block active response did, from its log (decoder "firewall-block") -->
+<group name="local,active_response,">
+
+  <rule id="100150" level="3">
+    <decoded_as>firewall-block</decoded_as>
+    <description>firewall-block: $(action) $(srcip)</description>
+  </rule>
+
+  <rule id="100151" level="10">
+    <if_sid>100150</if_sid>
+    <match>firewall-block: escalated </match>
+    <description>Repeat web scanner $(srcip) blocked for 24 hours</description>
+    <mitre>
+      <id>T1595.002</id>
+    </mitre>
+    <group>web_scan,recon,</group>
+  </rule>
+
+  <rule id="100152" level="5">
+    <if_sid>100150</if_sid>
+    <match>firewall-block: tolerated </match>
+    <description>Repeat web scan from $(srcip), not escalated: most of its recent requests succeeded</description>
+  </rule>
+
+  <rule id="100153" level="5">
+    <if_sid>100150</if_sid>
+    <match>firewall-block: error - </match>
+    <description>firewall-block failed: $(extra_data)</description>
   </rule>
 
 </group>

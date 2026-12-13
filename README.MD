@@ -68,15 +68,26 @@ Alerts of level 10 and above go to the `wazuh` app on
 minutes; the next one says how many were held back. It logs failures to
 `/var/ossec/logs/integrations.log` in the manager container.
 
+Web scans (stock 31151, many 4xx from one source) are lowered to level 7 by local rule 100140, since
+active response blocks them anyway: Gotify only hears about a scanner that comes back (100151, see
+below). `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
+reports outages), TLS handshakes NGINX rejects, and cmd.exe started by the Wazuh agent itself.
+
 ## Active response
 
 `firewall-block` (`hosts/hetzner2/active-response/`) blocks a source IP in hetzner2's Windows
-Firewall: for 10 minutes after web scanning (rules 31151, 31152, 31153, 31161), for an hour after
-repeated failed SSH connections (100113) or Windows logons (60204). It never blocks the address
+Firewall: for 10 minutes after web scanning (rules 100140, 31152, 31153, 31161), for an hour after
+repeated failed SSH connections (100113) or Windows logons (60204). A source blocked for a 400 flood
+(100140) a second time within 24 hours is blocked for 24 hours and reported to Gotify (100151), unless
+at least half of its requests in NGINX's current access log succeeded: then it is a real client and
+only gets the 10 minutes (100152). The script keeps those block times in
+`active-response\firewall-block-history.json` in the agent folder, and removes a 24-hour block the
+next time it runs after the block expired. It never blocks the address
 `der.rechner.von.vincent.mahn.ke` resolves to at that moment (home, DynDNS; for IPv6 its /64), and
 blocks nothing while that name doesn't resolve. Loopback, private ranges and the server's own
 addresses are skipped too. Blocks are firewall rules in the group "Wazuh active response"; it logs
-to `active-responses.log` in the agent folder. The script is not deployed by the workflow: copy
+to `active-responses.log` in the agent folder, which the agent ships to the manager (decoder
+`firewall-block`, rules 100150 to 100153). The script is not deployed by the workflow: copy
 both files to `C:\Program Files (x86)\ossec-agent\active-response\bin` after changing them.
 
 ## Agents
