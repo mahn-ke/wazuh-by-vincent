@@ -16,13 +16,19 @@ import os
 import ssl
 import sys
 import time
+import re
+import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 TOKEN_FILE = "/var/ossec/etc/gotify.token"
 LOG_FILE = "/var/ossec/logs/integrations.log"
 STATE_FILE = "/tmp/custom-gotify-state.json"
 THROTTLE = 30 * 60
 DASHBOARD = "https://wazuh.by.vincent.mahn.ke/app/threat-hunting"
+INDEX_PATTERN = "wazuh-alerts-*"
+# Rison's own syntax characters stay readable in the link; everything else is percent-encoded
+RISON_SAFE = "!'(),:*$-_.~"
 # Wazuh's bundled Python looks for CAs in /usr/local/ssl, which the image doesn't have
 CA_FILES = ("/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt")
 
@@ -34,6 +40,49 @@ def log(message):
             handle.write(f"{time.strftime('%Y/%m/%d %H:%M:%S')} custom-gotify: {message}\n")
     except OSError:
         pass
+
+
+def rison(value):
+    """Rison, the URL notation OpenSearch Dashboards keeps its app state in (enough for dicts, lists,
+    strings, booleans and None)."""
+    if value is None:
+        return "!n"
+    if value is True:
+        return "!t"
+    if value is False:
+        return "!f"
+    if isinstance(value, dict):
+        return "(" + ",".join(f"{rison(k)}:{rison(v)}" for k, v in value.items()) + ")"
+    if isinstance(value, list):
+        return "!(" + ",".join(rison(v) for v in value) + ")"
+    text = str(value)
+    if text and re.fullmatch(r"[A-Za-z_./~$-][A-Za-z0-9_./~$-]*", text):
+        return text
+    return "'" + text.replace("!", "!!").replace("'", "!'") + "'"
+
+
+def alert_link(alert):
+    """Threat Hunting's events view, filtered to this alert's id, an hour either side of it."""
+    alert_id = alert.get("id")
+    if not alert_id:
+        return DASHBOARD
+    try:
+        when = datetime.strptime(alert["timestamp"], "%Y-%m-%dT%H:%M:%S.%f%z")
+    except (KeyError, ValueError):
+        when = datetime.now(timezone.utc)
+    stamp = lambda t: t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    query = {"match_phrase": {"id": {"query": alert_id}}}
+    state = {
+        "filters": [{
+            "$state": {"store": "globalState"},
+            "meta": {"alias": None, "disabled": False, "index": INDEX_PATTERN, "key": "id", "negate": False,
+                     "params": {"query": alert_id}, "type": "phrase"},
+            "query": query,
+        }],
+        "time": {"from": stamp(when - timedelta(hours=1)), "to": stamp(when + timedelta(hours=1))},
+    }
+    encoded = urllib.parse.quote(rison(state), safe=RISON_SAFE)
+    return f"{DASHBOARD}#/overview/?tab=general&tabView=events&_g={encoded}"
 
 
 def ssl_context():
@@ -114,7 +163,7 @@ def main():
         lines.append(f"**File:** {alert['syscheck']['path']} ({alert['syscheck'].get('event', '')})")
     if held:
         lines.append(f"_{held} more alert(s) of this rule held back in the last {THROTTLE // 60} min_")
-    lines.append(f"[Open in Wazuh]({DASHBOARD})")
+    lines.append(f"[Open in Wazuh]({alert_link(alert)})")
 
     body = json.dumps({
         "title": f"Wazuh L{level}: {rule.get('description', 'alert')}"[:250],
