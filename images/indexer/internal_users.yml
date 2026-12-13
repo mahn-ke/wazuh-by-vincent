@@ -1,0 +1,19 @@
+---
+# Only the users Wazuh needs; the demo users of the upstream file are left out.
+# hash-passwords.sh fills in the hashes. The indexer reads this file only while
+# its security index does not exist yet, i.e. on the very first start.
+_meta:
+  type: "internalusers"
+  config_version: 2
+
+admin:
+  hash: "@ADMIN_HASH@"
+  reserved: true
+  backend_roles:
+  - "admin"
+  description: "Administrator; logs in to the dashboard"
+
+kibanaserver:
+  hash: "@KIBANASERVER_HASH@"
+  reserved: true
+  description: "Wazuh dashboard service user"
