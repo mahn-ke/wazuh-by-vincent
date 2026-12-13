@@ -6,8 +6,9 @@ ossec.conf, with the alert file, api_key and hook_url as arguments. The Gotify
 token comes from /var/ossec/etc/gotify.token (written from GOTIFY_TOKEN by
 10-secrets.sh on start), so it stays out of ossec.conf; api_key is unused.
 
-Bursts are folded: per rule and agent at most one message every THROTTLE
-seconds; the next message counts what was held back in between.
+Bursts are folded: per rule, agent and subject (the host check or the source
+IP, if the alert has one) at most one message every THROTTLE seconds; the
+next message counts what was held back in between.
 """
 import fcntl
 import json
@@ -89,11 +90,13 @@ def main():
     agent = alert.get("agent", {})
     level = int(rule.get("level", 0))
 
-    held = throttle(f"{rule.get('id')}:{agent.get('id')}", int(time.time()))
+    data = alert.get("data", {})
+    # Separate checks and separate attackers must not hold each other back
+    subject = data.get("check") or data.get("srcip") or ""
+    held = throttle(f"{rule.get('id')}:{agent.get('id')}:{subject}", int(time.time()))
     if held is None:
         return
 
-    data = alert.get("data", {})
     eventdata = data.get("win", {}).get("eventdata", {})
     lines = [
         f"**Agent:** {agent.get('name', '?')} ({agent.get('id', '?')})",
@@ -105,6 +108,8 @@ def main():
         lines.append(f"**Source:** {source}")
     if user:
         lines.append(f"**User:** {user}")
+    if data.get("extra_data"):
+        lines.append(f"**Detail:** {data['extra_data']}")
     if alert.get("syscheck", {}).get("path"):
         lines.append(f"**File:** {alert['syscheck']['path']} ({alert['syscheck'].get('event', '')})")
     if held:
