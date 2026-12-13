@@ -4,6 +4,7 @@ FROM wazuh/wazuh-manager:4.14.11
 COPY ossec.conf /wazuh-config-mount/etc/ossec.conf
 COPY agent.conf /wazuh-config-mount/etc/shared/default/agent.conf
 COPY local_rules.xml /wazuh-config-mount/etc/rules/local_rules.xml
+COPY local_decoder.xml /wazuh-config-mount/etc/decoders/local_decoder.xml
 COPY --chmod=750 custom-gotify /wazuh-config-mount/integrations/custom-gotify
 
 # Runs after that copy and before the manager starts: writes the secrets from the environment
