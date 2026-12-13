@@ -72,6 +72,16 @@
     <description>Process listing by hetzner2's health check</description>
   </rule>
 
+  <!-- Disk Cleanup (cleanmgr.exe) unpacks its helper DLLs, such as WimProvider.dll, into a GUID-named
+       folder in the user's Temp every time it runs; 92213 rates that level 15. Only that program,
+       from System32, and only DLLs directly in such a folder: anything else dropped there still alerts. -->
+  <rule id="100114" level="0">
+    <if_sid>92213</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+Windows\\+System32\\+cleanmgr\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Temp\\+[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\\+[^\\]+\.dll$</field>
+    <description>Disk Cleanup unpacked its helper DLL into Temp</description>
+  </rule>
+
   <!-- Shutdowns and restarts (Pulseway used to report them). Planned ones say who and why. -->
   <rule id="100107" level="10">
     <if_sid>67018</if_sid>
