@@ -17,6 +17,8 @@ User `admin`, with the password `WAZUH_INDEXER_PASSWORD` from Bitwarden
 | `manager`   | `ghcr.io/mahn-ke/wazuh-by-vincent/manager`         | Agent ports `1514` (events) and `1515` (enrollment) on `127.0.0.1` only |
 | `indexer`   | `ghcr.io/mahn-ke/wazuh-by-vincent/indexer`         | 1 GB heap; not reachable from the host |
 | `certs`     | `wazuh/wazuh-certs-generator`                      | One-shot: creates the internal TLS certificates in the `certs` volume if they are missing |
+| `docker-agent` | `ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent` | Linux agent `hetzner2-docker`: reports Docker events (create, start, die, exec, ...) of all containers |
+| `docker-socket-proxy` | `tecnativa/docker-socket-proxy` | Gives `docker-agent` the Docker API's events, ping and version, nothing else |
 | `retention` | `ghcr.io/mahn-ke/wazuh-by-vincent/indexer`         | One-shot: ISM policy deleting `wazuh-alerts-*`, `wazuh-archives-*`, `wazuh-monitoring-*` and `wazuh-statistics-*` after 14 days |
 
 `docker-bake.hcl` builds the three `ghcr.io` images from `images/`. They only add
@@ -24,6 +26,10 @@ configuration to the upstream images:
 
 - `images/indexer`: `opensearch.yml`, and `internal_users.yml` with only `admin` and
   `kibanaserver`. `hash-passwords.sh` hashes their passwords on start.
+- `images/docker-agent`: the agent image plus Python's Docker SDK for the `docker-listener` wodle, and
+  an `ossec.conf` that only listens to Docker (no scans of its own container).
+  `images/manager/docker_rules.xml` drops healthcheck execs, which the stock rule 87907 would
+  otherwise report about 9,500 times an hour.
 - `images/dashboard`: `opensearch_dashboards.yml` with TLS turned off, since NGINX serves HTTPS.
 - `images/manager`: `ossec.conf`, pointing the indexer connection at the `certs` volume and
   turning off the manager's scans of its own container (rootcheck, SCA, FIM); `agent.conf`, the
