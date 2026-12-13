@@ -148,7 +148,7 @@ services:
 
   # Read-only view of the Docker API for docker-agent: events, ping and version, nothing that changes anything
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:3.4@sha256:ce56048233667f37a67c5b5696782b513b14d3af22843db82bec9b2eb810b3c1
+    image: tecnativa/docker-socket-proxy:3.4@sha256:0467aabfeed03217eda01a041ac7b207d764370658c6f3e1d48a08cbe2d8204d
     mem_limit: 64m
     environment:
       EVENTS: 1
