@@ -40,9 +40,10 @@ groups them and doesn't automerge. Agents must not run a newer version than the 
 `WAZUH_INDEXER_PASSWORD` (`admin`), `WAZUH_DASHBOARD_PASSWORD` (`kibanaserver`),
 `WAZUH_API_PASSWORD` (`wazuh-wui`) and `WAZUH_ENROLLMENT_PASSWORD` (agent enrollment) in
 Bitwarden and sets them as repository secrets. The deploy fails while
-`WAZUH_ENROLLMENT_PASSWORD` is missing. `GOTIFY_TOKEN` is not set by hand:
-`infrastructure/gotify.tf` creates the Gotify app and the secret, so the first deploy after
-adding it needs a re-run.
+`WAZUH_ENROLLMENT_PASSWORD` is missing. `GOTIFY_USERNAME` and `GOTIFY_PASSWORD` (the Gotify
+admin, as in the other repos using notifications.by.vincent.mahn.ke) let Terraform log in to
+Gotify. `GOTIFY_TOKEN` is not set by hand: `infrastructure/gotify.tf` creates the Gotify app
+and the secret, so the first deploy after adding it needs a re-run.
 Every password needs an uppercase letter, a lowercase letter, a digit and a special
 character (the API requires one). Use only `._+` as special characters, because
 Wazuh's start scripts write the passwords unquoted into YAML and through `sed`.
