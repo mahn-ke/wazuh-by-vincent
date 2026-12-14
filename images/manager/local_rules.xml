@@ -53,6 +53,16 @@
     <description>cmd.exe started by the Wazuh agent</description>
   </rule>
 
+  <!-- paperless-by-vincent's backup: Task Scheduler (svchost.exe) runs runBackup.bat every hour as vm,
+       and 92052 reports each cmd.exe it starts. Only that parent, user and exact command line. -->
+  <rule id="100115" level="0">
+    <if_sid>92052, 92032</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)^C:\\+Windows\\+System32\\+svchost\.exe$</field>
+    <field name="win.eventdata.user" type="pcre2">(?i)\\+vm$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)^C:\\+Windows\\+System32\\+cmd\.exe /c \\*"\\*"C:\\+Users\\+vm\\+Desktop\\+paperless\\+docker\\+runBackup\.bat\\*"\\*"$</field>
+    <description>cmd.exe for paperless's hourly backup, started by Task Scheduler</description>
+  </rule>
+
   <!-- The agent's CIS benchmark scan (SCA policy cis_win2022.yml) reads the local security policy with
        "powershell secedit /export /cfg $env:TEMP\secpol.cfg; ... Select-String <setting>", which 92066
        reports as security policy discovery. Only that command shape run as SYSTEM, like the agent, is

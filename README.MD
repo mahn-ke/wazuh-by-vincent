@@ -70,7 +70,7 @@ minutes; the next one says how many were held back. It logs failures to
 
 Web scans (stock 31151, many 4xx from one source) are lowered to level 7 by local rule 100140, since
 active response blocks them anyway: repeat offenders are banned longer (100151, 100154, see below), also without a message. `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
-reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself, and the
+reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, and the
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
@@ -90,7 +90,8 @@ are reset. Change them in the UI, export them (Stack Management → Saved object
 Firewall: for 10 minutes after web scanning (rules 100140, 31152, 31153, 31161), for an hour after
 repeated failed SSH connections (100113) or Windows logons (60204). A source blocked for a 400 flood
 (100140) a second time within 24 hours is blocked for 24 hours (100151), unless
-at least half of its requests in NGINX's current access log succeeded: then it is a real client and
+at least half of its requests in NGINX's current access log succeeded (2xx or 304; redirects don't count,
+since scanners get them for free): then it is a real client and
 only gets the 10 minutes (100152). The script keeps those block times in
 `active-response\firewall-block-history.json` in the agent folder, and removes a 24-hour block the
 next time it runs after the block expired. A source that scans again after that 24-hour ban is
