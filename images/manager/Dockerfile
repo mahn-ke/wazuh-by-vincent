@@ -6,6 +6,7 @@ COPY agent.conf /wazuh-config-mount/etc/shared/default/agent.conf
 COPY local_rules.xml /wazuh-config-mount/etc/rules/local_rules.xml
 COPY local_decoder.xml /wazuh-config-mount/etc/decoders/local_decoder.xml
 COPY --chmod=750 custom-gotify /wazuh-config-mount/integrations/custom-gotify
+COPY --chmod=750 daily-check /wazuh-config-mount/integrations/daily-check
 
 # Runs after that copy and before the manager starts: writes the secrets from the environment
 COPY --chmod=755 10-secrets.sh /entrypoint-scripts/10-secrets.sh

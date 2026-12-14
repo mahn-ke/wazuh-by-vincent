@@ -1,0 +1,252 @@
+#!/var/ossec/framework/python/bin/python3
+"""Daily check of the alert volume: sends one Gotify message when something looks worth a look.
+
+Nobody watches the dashboard, and alerts of level 10 and up already go to Gotify one by one
+(custom-gotify). This catches what builds up below that: it compares the last 24 hours with the same
+24 hours on each of the previous BASELINE_DAYS days (their median, so one odd day doesn't skew it).
+
+It reports
+- a level band that grew more than its threshold (the more severe, the more sensitive; any Critical
+  alert counts), with the rules that grew most,
+- a rule that never fired in the baseline days, or one rule that spiked on its own,
+- an agent that went quiet, or alert volume that collapsed: then monitoring itself may be broken.
+
+Nothing to report means no message. Trend checks need MIN_BASELINE_DAYS days of history; until then
+only Critical alerts and silent agents are reported. The manager runs it daily (wodle "command" in
+ossec.conf); it logs to logs/integrations.log. Try it with --dry-run, which prints the message.
+"""
+import argparse
+import glob
+import gzip
+import json
+import os
+import ssl
+import statistics
+import sys
+import time
+import traceback
+import urllib.request
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+
+ALERTS_DIR = "/var/ossec/logs/alerts"
+TOKEN_FILE = "/var/ossec/etc/gotify.token"
+LOG_FILE = "/var/ossec/logs/integrations.log"
+HOOK_URL = "https://notifications.by.vincent.mahn.ke/message"
+DASHBOARD = "https://wazuh.by.vincent.mahn.ke/app/dashboards"
+CA_FILES = ("/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/certs/ca-certificates.crt")
+
+BASELINE_DAYS = 7
+MIN_BASELINE_DAYS = 3
+
+# The severity dashboard's bands. A band is reported when it grew by more than `percent` over its
+# baseline AND by at least `minimum` alerts (so 1 -> 3 isn't +200%). Critical reports any alert.
+BANDS = [
+    # name, lowest level, highest level, percent, minimum
+    ("Critical", 12, 15, 0, 1),
+    ("High", 10, 11, 50, 3),
+    ("Medium", 7, 9, 100, 10),
+    ("Low", 4, 6, 200, 50),
+    ("Info", 0, 3, 400, 200),
+]
+# A rule absent from every baseline day: reported from level 7 at its first alert, at level 4-6 from
+# NEW_RULE_LOW_MINIMUM alerts, below level 4 never
+NEW_RULE_LEVEL = 7
+NEW_RULE_LOW_LEVEL = 4
+NEW_RULE_LOW_MINIMUM = 10
+# A single rule of level 4+ growing at least this many times over its median, by at least this many
+SPIKE_FACTOR = 5
+SPIKE_MINIMUM = 25
+# An agent with at least this many alerts a day in the baseline that sent none
+QUIET_AGENT_MINIMUM = 20
+# All alerts together below this share of the baseline
+COLLAPSE_SHARE = 0.2
+
+
+def log(message):
+    try:
+        with open(LOG_FILE, "a") as handle:
+            handle.write(f"{time.strftime('%Y/%m/%d %H:%M:%S')} daily-check: {message}\n")
+    except OSError:
+        pass
+
+
+def band_of(level):
+    for band in BANDS:
+        if band[1] <= level <= band[2]:
+            return band[0]
+    return "Critical"
+
+
+def alert_files(directory, first_day, last_day):
+    """The manager's daily alert files (logs/alerts/<year>/<Mon>/ossec-alerts-<dd>.json[.gz]), today's
+    included. Not alerts.json: it is a hard link to today's file."""
+    day = first_day
+    while day <= last_day:
+        stem = os.path.join(directory, day.strftime("%Y"), day.strftime("%b"), f"ossec-alerts-{day:%d}.json")
+        for path in (stem, stem + ".gz"):
+            if os.path.exists(path):
+                yield path
+        day += timedelta(days=1)
+
+
+def read_alerts(directory, start, end):
+    """(timestamp, rule id, level, description, agent) of every alert in [start, end)."""
+    for path in alert_files(directory, (start - timedelta(days=1)).date(), end.date()):
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", errors="replace") as handle:
+            for line in handle:
+                try:
+                    alert = json.loads(line)
+                    when = datetime.strptime(alert["timestamp"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                    offset = alert["timestamp"][-5:]  # +0000; the manager logs UTC, but be exact
+                    when -= timedelta(hours=int(offset[1:3]), minutes=int(offset[3:])) * (1 if offset[0] == "+" else -1)
+                except (ValueError, KeyError, IndexError):
+                    continue
+                if start <= when < end:
+                    rule = alert.get("rule", {})
+                    yield (when, str(rule.get("id", "?")), int(rule.get("level", 0)),
+                           rule.get("description", ""), alert.get("agent", {}).get("name", "?"))
+
+
+def median(values):
+    return statistics.median(values) if values else 0
+
+
+def growth(now, usual):
+    return "new" if usual == 0 else f"{(now - usual) / usual:+.0%}"
+
+
+def check(directory, now):
+    """The findings for the 24 hours before `now`, most severe first, and the baseline days found."""
+    start = now - timedelta(days=BASELINE_DAYS + 1)
+    # day 0 is the last 24 hours, day n the 24 hours n days before
+    bands = defaultdict(Counter)       # day -> band -> alerts
+    rules = defaultdict(Counter)       # day -> rule -> alerts
+    agents = defaultdict(Counter)      # day -> agent -> alerts
+    info = {}                          # rule -> (level, description)
+    for when, rule, level, description, agent in read_alerts(directory, start, now):
+        day = int((now - when).total_seconds() // 86400)
+        bands[day][band_of(level)] += 1
+        rules[day][rule] += 1
+        agents[day][agent] += 1
+        info[rule] = (level, description)
+
+    # Days without a single alert are a gap in the history (the manager was down or not yet set up)
+    history = [d for d in range(1, BASELINE_DAYS + 1) if sum(bands[d].values())]
+    trends = len(history) >= MIN_BASELINE_DAYS
+    findings = []  # (priority, text)
+
+    def top_rules(band=None, limit=3):
+        grown = []
+        for rule, count in rules[0].items():
+            level, description = info[rule]
+            if band and band_of(level) != band:
+                continue
+            usual = median([rules[d][rule] for d in history])
+            grown.append((count - usual, count, usual, rule, level, description))
+        grown.sort(reverse=True)
+        return "; ".join(f"{rule} (L{level}) {description}: {count}, usually {usual:g}"
+                         for _, count, usual, rule, level, description in grown[:limit] if count > usual)
+
+    for name, low, high, percent, minimum in BANDS:
+        count = bands[0][name]
+        usual = median([bands[d][name] for d in history]) if history else 0
+        if name == "Critical":
+            if count:
+                listed = "; ".join(f"{rule} (L{info[rule][0]}) {info[rule][1]}: {n}" for rule, n in
+                                   rules[0].most_common() if band_of(info[rule][0]) == name)
+                findings.append((8, f"**{name} ({low}+):** {count} alert(s) in 24 h, each also sent on its "
+                                    f"own: {listed}"))
+            continue
+        if trends and count - usual >= minimum and count > usual * (1 + percent / 100):
+            findings.append((8 if low >= 10 else 5,
+                             f"**{name} ({low}–{high}):** {count} in 24 h, usually {usual:g} "
+                             f"({growth(count, usual)}, threshold +{percent}%). Grew most: {top_rules(name)}"))
+
+    if trends:
+        for rule, count in sorted(rules[0].items(), key=lambda item: (-info[item[0]][0], -item[1])):
+            level, description = info[rule]
+            if level >= 12:
+                continue  # already listed under Critical
+            past = [rules[d][rule] for d in history]
+            if not any(past):
+                if level >= NEW_RULE_LEVEL or (level >= NEW_RULE_LOW_LEVEL and count >= NEW_RULE_LOW_MINIMUM):
+                    findings.append((5, f"**New rule:** {rule} (L{level}) {description}: {count} in 24 h, "
+                                        f"never in the {len(history)} days before"))
+                continue
+            usual = median(past)
+            if level >= NEW_RULE_LOW_LEVEL and count - usual >= SPIKE_MINIMUM and count >= max(usual, 1) * SPIKE_FACTOR:
+                findings.append((5, f"**Spike:** {rule} (L{level}) {description}: {count} in 24 h, "
+                                    f"usually {usual:g} ({growth(count, usual)})"))
+
+    # Silence works with any history: an agent that was loud on every day we have and is quiet now
+    for agent in set().union(*(agents[d] for d in history)) if history else ():
+        usual = median([agents[d][agent] for d in history])
+        if usual >= QUIET_AGENT_MINIMUM and agents[0][agent] == 0:
+            findings.append((8, f"**Quiet agent:** {agent} sent no alerts in 24 h, usually {usual:g}. "
+                                "Is it running and connected?"))
+    total = sum(bands[0].values())
+    usual_total = median([sum(bands[d].values()) for d in history]) if history else 0
+    if trends and total < usual_total * COLLAPSE_SHARE:
+        findings.append((8, f"**Alert volume collapsed:** {total} in 24 h, usually {usual_total:g}. "
+                            "Are the agents, logcollector and rules still working?"))
+
+    findings.sort(key=lambda f: -f[0])
+    return findings, len(history)
+
+
+def ssl_context():
+    for path in CA_FILES:
+        if os.path.exists(path):
+            return ssl.create_default_context(cafile=path)
+    return ssl.create_default_context()
+
+
+def send(title, message, priority):
+    with open(TOKEN_FILE) as handle:
+        token = handle.read().strip()
+    body = json.dumps({
+        "title": title, "message": message, "priority": priority,
+        "extras": {"client::display": {"contentType": "text/markdown"}},
+    }).encode()
+    request = urllib.request.Request(HOOK_URL, data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "X-Gotify-Key": token})
+    with urllib.request.urlopen(request, timeout=10, context=ssl_context()) as response:
+        response.read()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--dry-run", action="store_true", help="print the message instead of sending it")
+    parser.add_argument("--dir", default=ALERTS_DIR, help="the alerts folder (default: %(default)s)")
+    parser.add_argument("--now", help="end of the checked 24 hours, ISO 8601 (default: now)")
+    args = parser.parse_args()
+    now = datetime.fromisoformat(args.now) if args.now else datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+
+    try:
+        findings, days = check(args.dir, now)
+    except Exception:
+        log(f"failed: {traceback.format_exc()}")
+        if not args.dry_run:
+            send("Wazuh daily check failed", "See logs/integrations.log in the manager container.", 5)
+        raise
+    log(f"{len(findings)} finding(s), baseline {days} day(s)")
+    if not findings:
+        if args.dry_run:
+            print(f"Nothing to report (baseline: {days} day(s)).")
+        return
+    title = f"Wazuh daily check: {len(findings)} thing(s) to look at"
+    message = "\n\n".join(text for _, text in findings)
+    message += f"\n\n_Last 24 h against the median of {days} day(s) before._ [Open Wazuh]({DASHBOARD})"
+    priority = max(p for p, _ in findings)
+    if args.dry_run:
+        print(f"[priority {priority}] {title}\n\n{message}")
+    else:
+        send(title, message, priority)
+
+
+if __name__ == "__main__":
+    main()
