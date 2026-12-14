@@ -70,7 +70,7 @@ minutes; the next one says how many were held back. It logs failures to
 
 Web scans (stock 31151, many 4xx from one source) are lowered to level 7 by local rule 100140, since
 active response blocks them anyway: repeat offenders are banned longer (100151, 100154, see below), also without a message. `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
-reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, and the
+reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, PowerShell's execution policy probe files in Temp, and the
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
