@@ -33,7 +33,7 @@ configuration to the upstream images:
 - `images/dashboard`: `opensearch_dashboards.yml` with TLS turned off, since NGINX serves HTTPS.
 - `images/manager`: `ossec.conf`, pointing the indexer connection at the `certs` volume and
   turning off the manager's scans of its own container (rootcheck, SCA, FIM); `agent.conf`, the
-  shared config of the `default` agent group; the `custom-gotify` integration; and
+  shared config of the `default` agent group; the `custom-gotify` integration; the `daily-check` script (see below); and
   `10-secrets.sh`, which writes `WAZUH_ENROLLMENT_PASSWORD` to `etc/authd.pass` and
   `GOTIFY_TOKEN` to `etc/gotify.token` on every start.
 
@@ -74,6 +74,30 @@ reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh age
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
+
+## Daily check
+
+Nobody watches the dashboard, so `images/manager/daily-check` looks at it once a day (06:00 UTC, a
+`command` wodle in `ossec.conf`) and sends one Gotify message, only when something is worth a look. It
+compares the last 24 hours with the median of the same 24 hours on the 7 days before, read from the
+manager's daily alert files:
+
+| Finding | Reported when |
+|---|---|
+| Critical (12+) | any alert (each was also sent on its own) |
+| High (10–11) | +50% over the baseline and at least 3 more |
+| Medium (7–9) | +100% and at least 10 more |
+| Low (4–6) | +200% and at least 50 more |
+| Info (0–3) | +400% and at least 200 more |
+| New rule | never fired in the baseline days: from level 7 at once, level 4–6 from 10 alerts |
+| Spike | one rule of level 4+ at 5× its median and at least 25 more |
+| Quiet agent | an agent with 20+ alerts a day sent none |
+| Volume collapsed | all alerts below 20% of the baseline |
+
+The thresholds are constants at the top of the script. Trend checks wait for 3 days of history; until
+then only Critical alerts and quiet agents are reported. It logs to `logs/integrations.log` and sends a
+message if it fails. Try it in the manager container with
+`/var/ossec/integrations/daily-check --dry-run` (prints instead of sending; `--now` picks another day).
 
 ## Severity dashboard
 

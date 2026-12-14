@@ -32,5 +32,5 @@ else
 fi
 
 # cp in 0-wazuh-init creates the script owned by root with the image's mode only on first copy
-chown root:wazuh /var/ossec/integrations/custom-gotify
-chmod 750 /var/ossec/integrations/custom-gotify
+chown root:wazuh /var/ossec/integrations/custom-gotify /var/ossec/integrations/daily-check
+chmod 750 /var/ossec/integrations/custom-gotify /var/ossec/integrations/daily-check
