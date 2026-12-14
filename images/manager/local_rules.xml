@@ -63,6 +63,17 @@
     <description>cmd.exe for paperless's hourly backup, started by Task Scheduler</description>
   </rule>
 
+  <!-- PowerShell writes and deletes __PSScriptPolicyTest_<random 8.3>.ps1 in the user's Temp whenever it
+       checks the execution policy, so every interactive session raised 92213 at level 15. Only
+       Windows PowerShell or PowerShell 7 from their install folders, and only that name directly in
+       Temp (or a session's Temp\<n>): any other script or executable dropped there still alerts. -->
+  <rule id="100116" level="0">
+    <if_sid>92213</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+(Windows\\+System32\\+WindowsPowerShell\\+v1\.0\\+powershell|Program Files\\+PowerShell\\+7\\+pwsh)\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Temp\\+(\d+\\+)?__PSScriptPolicyTest_[a-z0-9]{8}\.[a-z0-9]{3}\.ps1$</field>
+    <description>PowerShell's execution policy probe file in Temp</description>
+  </rule>
+
   <!-- The agent's CIS benchmark scan (SCA policy cis_win2022.yml) reads the local security policy with
        "powershell secedit /export /cfg $env:TEMP\secpol.cfg; ... Select-String <setting>", which 92066
        reports as security policy discovery. Only that command shape run as SYSTEM, like the agent, is
