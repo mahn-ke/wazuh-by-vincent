@@ -124,7 +124,8 @@ function Update-History($ip, [scriptblock]$update) {
 }
 
 # Share of the IP's requests in the current access log (it rotates, so roughly the last hours) that
-# got a 2xx or 3xx. Scanners get almost only 4xx; a real client mostly gets answers.
+# got a 2xx or a 304. Scanners get almost only 4xx; a real client mostly gets answers. Other 3xx don't
+# count: a scanner probing http:// or the bare IP gets redirects for free, which looked like success.
 function Get-RecentRequests($ip) {
     $total = 0; $succeeded = 0
     if (-not (Test-Path $AccessLog)) { return @{ Total = 0; Succeeded = 0 } }
@@ -137,11 +138,11 @@ function Get-RecentRequests($ip) {
         while ($read -lt $length) { $n = $stream.Read($buffer, $read, $length - $read); if ($n -le 0) { break }; $read += $n }
     } finally { $stream.Dispose() }
     # "main" format: <ip> - <user> [<time>]  <status> "<request>" ...
-    $pattern = '^' + [regex]::Escape($ip) + ' \S+ \S+ \[[^\]]+\]  (\d)\d\d '
+    $pattern = '^' + [regex]::Escape($ip) + ' \S+ \S+ \[[^\]]+\]  (\d\d\d) '
     foreach ($line in [Text.Encoding]::UTF8.GetString($buffer, 0, $read) -split "`n") {
         if ($line -match $pattern) {
             $total++
-            if ($Matches[1] -in '2', '3') { $succeeded++ }
+            if ($Matches[1][0] -eq '2' -or $Matches[1] -eq '304') { $succeeded++ }
         }
     }
     return @{ Total = $total; Succeeded = $succeeded }
