@@ -69,8 +69,11 @@ minutes; the next one says how many were held back. It logs failures to
 `/var/ossec/logs/integrations.log` in the manager container.
 
 Web scans (stock 31151, many 4xx from one source) are lowered to level 7 by local rule 100140, since
-active response blocks them anyway: repeat offenders are banned longer (100151, 100154, see below), also without a message. `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
-reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, PowerShell's execution policy probe files in Temp, and the
+active response blocks them anyway: repeat offenders are banned longer (100151, 100154, see below), also without a message.
+The same goes for the other attacks active response blocks: repeated SQL injection (31152 → 100145),
+repeated common web attacks (31153 → 100143) and 501 floods (31161 → 100146); a block that fails
+still notifies (100153). `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
+reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, PowerShell's execution policy probe files in Temp, Disk Cleanup's helpers (DLLs and DismHost.exe) in Temp, and the
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
 command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
@@ -87,7 +90,7 @@ are reset. Change them in the UI, export them (Stack Management → Saved object
 ## Active response
 
 `firewall-block` (`hosts/hetzner2/active-response/`) blocks a source IP in hetzner2's Windows
-Firewall: for 10 minutes after web scanning (rules 100140, 31152, 31153, 31161), for an hour after
+Firewall: for 10 minutes after web scanning (rules 100140, 100145, 100143, 100146), for an hour after
 repeated failed SSH connections (100113) or Windows logons (60204). A source blocked for a 400 flood
 (100140) a second time within 24 hours is blocked for 24 hours (100151), unless
 at least half of its requests in NGINX's current access log succeeded (2xx or 304; redirects don't count,
@@ -169,7 +172,8 @@ It checks C: (below 15% free), memory (below 10% for a minute), CPU without Fold
 5 minutes), a pending reboot, RDP listening locally, both GitHub runner services, FAHClient running and
 responding, and `http://jellyfin.vincent.mahn.ke/` (5 minutes), and notes changes of the public IP.
 Services on `*.by.vincent.mahn.ke` are Uptime Kuma's job. It prints only changes, so each problem
-(100171), recovery (100172) and IP change (100175) is a Gotify message; a problem is repeated every 12
+(100171), recovery (100172) and IP change (100175) is a Gotify message, except for the SMTP canary's
+check, a decoy nobody uses (100176, 100177: recorded only); a problem is repeated every 12
 hours while it lasts. Gotify folds messages per check, not per rule. Its state is `state.json` next to
 the script; delete it to have every current problem reported again. Copy the script to
 `C:\Program Files (x86)\ossec-agent\health-check\` after changing it.

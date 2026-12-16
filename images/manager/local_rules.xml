@@ -94,13 +94,14 @@
   </rule>
 
   <!-- Disk Cleanup (cleanmgr.exe) unpacks its helper DLLs, such as WimProvider.dll, into a GUID-named
-       folder in the user's Temp every time it runs; 92213 rates that level 15. Only that program,
-       from System32, and only DLLs directly in such a folder: anything else dropped there still alerts. -->
+       folder in the user's Temp every time it runs, along with DismHost.exe; 92213 rates that level 15.
+       Only that program, from System32, and only DLLs or DismHost.exe directly in such a folder:
+       anything else dropped there still alerts. -->
   <rule id="100114" level="0">
     <if_sid>92213</if_sid>
     <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+Windows\\+System32\\+cleanmgr\.exe$</field>
-    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Temp\\+[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\\+[^\\]+\.dll$</field>
-    <description>Disk Cleanup unpacked its helper DLL into Temp</description>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Temp\\+[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\\+([^\\]+\.dll|DismHost\.exe)$</field>
+    <description>Disk Cleanup unpacked its helpers into Temp</description>
   </rule>
 
   <!-- Shutdowns and restarts (Pulseway used to report them). Planned ones say who and why. -->
@@ -161,6 +162,36 @@
   <rule id="100140" level="7">
     <if_sid>31151</if_sid>
     <description>Multiple web server 400 error codes from same source ip (blocked for 10 minutes).</description>
+    <mitre>
+      <id>T1595.002</id>
+    </mitre>
+    <group>web_scan,recon,</group>
+  </rule>
+
+  <!-- Repeated SQL injection (31152), repeated common web attacks (31153) and 501 floods (31161) from one
+       source: active response blocks the source for 10 minutes on these rules, so they're recorded
+       without a Gotify message, like 100140. A block that fails still notifies (100153). -->
+  <rule id="100145" level="7">
+    <if_sid>31152</if_sid>
+    <description>Multiple SQL injection attempts from same source ip (blocked for 10 minutes).</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,sql_injection,</group>
+  </rule>
+
+  <rule id="100143" level="7">
+    <if_sid>31153</if_sid>
+    <description>Multiple common web attacks from same source ip (blocked for 10 minutes).</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+    <group>attack,</group>
+  </rule>
+
+  <rule id="100146" level="7">
+    <if_sid>31161</if_sid>
+    <description>Multiple web server 501 error code (Not Implemented) from same source ip (blocked for 10 minutes).</description>
     <mitre>
       <id>T1595.002</id>
     </mitre>
@@ -258,6 +289,20 @@
   <rule id="100172" level="10">
     <if_sid>100170</if_sid>
     <match>'health-check': recovered </match>
+    <description>hetzner2: $(check) recovered: $(extra_data)</description>
+  </rule>
+
+  <!-- The SMTP canary's host check: a decoy, not a service anyone uses, so its outages and recoveries
+       are recorded without a Gotify message. Other checks of the host still notify. -->
+  <rule id="100176" level="7">
+    <if_sid>100171</if_sid>
+    <field name="check">^smtp-canary$</field>
+    <description>hetzner2: $(check) failed: $(extra_data)</description>
+  </rule>
+
+  <rule id="100177" level="7">
+    <if_sid>100172</if_sid>
+    <field name="check">^smtp-canary$</field>
     <description>hetzner2: $(check) recovered: $(extra_data)</description>
   </rule>
 
