@@ -178,6 +178,10 @@ services:
         condition: service_started
       docker-socket-proxy:
         condition: service_started
+      # Lets `docker compose up --wait` accept that the one-shot saved-objects import exits; nothing
+      # else can wait for it (it waits for the dashboard itself)
+      saved-objects:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   # Creates the TLS certificates of indexer, manager and dashboard once; later deploys keep them
