@@ -170,7 +170,16 @@ can't make the agent run commands):
 
 It checks C: (below 15% free), memory (below 10% for a minute), CPU without Folding@home (above 90% for
 5 minutes), a pending reboot, RDP listening locally, both GitHub runner services, FAHClient running and
-responding, and `http://jellyfin.vincent.mahn.ke/` (5 minutes), and notes changes of the public IP.
+responding, `http://jellyfin.vincent.mahn.ke/` (5 minutes), the Docker VM (containers above 85% of the
+`.wslconfig` memory cap, or oauth2-proxy's `/ping` on port 9090 not answering, each for 2 minutes), and notes
+changes of the public IP.
+
+The Docker VM froze at its 20 GB cap on 2026-12-17 and nothing showed which container had grown: Prometheus,
+this manager and Gotify all run inside it, so a frozen VM also delays these alerts until it is back. The
+script therefore also keeps a flight recorder on the Windows disk, `C:\ProgramData\docker-vm-flight\`
+(14 days, UTC): `vm-<date>.csv` has a line per minute with the VM's working set (`vmmem`), its cap, the
+host's free memory, the containers' total and the ping; `containers-<date>.csv` has each container's memory
+and CPU per minute. After a freeze, read the last lines before the gap.
 Services on `*.by.vincent.mahn.ke` are Uptime Kuma's job. It prints only changes, so each problem
 (100171), recovery (100172) and IP change (100175) is a Gotify message, except for the SMTP canary's
 check, a decoy nobody uses (100176, 100177: recorded only); a problem is repeated every 12

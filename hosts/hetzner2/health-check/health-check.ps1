@@ -24,6 +24,53 @@ $Services = @('actions.runner.mahn-ke.hetzner2', 'actions.runner.ViMaSter-gdqrem
 $Processes = @(@{ Name = 'FAHClient'; Path = 'C:\Program Files\FAHClient\FAHClient.exe' })
 $Urls = @(@{ Name = 'Jellyfin'; Url = 'http://jellyfin.vincent.mahn.ke/' })   # not a by.vincent subdomain, so no Uptime Kuma check
 
+# The Docker Desktop VM (WSL 2). It froze on 2026-12-17 at its memory cap with nothing left to show
+# which container grew: Prometheus, the Wazuh manager and Gotify all run inside it.
+$WslConfig = 'C:\Users\vm\.wslconfig'         # memory=<n>GB caps the VM; WSL's default is half the RAM
+$VmMemoryMaxPercent = 85                       # what containers use (docker stats, without page cache) of that cap
+$VmPingUrl = 'http://127.0.0.1:9090/ping'      # oauth2-proxy of prometheus-by-vincent, answers without a login
+$Docker = 'C:\Program Files\Docker\Docker\resources\bin\docker.exe'
+$DockerHost = 'npipe:////./pipe/dockerDesktopLinuxEngine'   # SYSTEM has full access to this pipe
+$DockerTimeoutSec = 15
+$FlightDir = 'C:\ProgramData\docker-vm-flight' # the flight recorder's CSV files, see the end of this script
+$FlightKeepDays = 14
+
+$Invariant = [Globalization.CultureInfo]::InvariantCulture
+
+function Invoke-Docker([string[]]$Arguments) {
+    $psi = [Diagnostics.ProcessStartInfo]::new($Docker)
+    $psi.Arguments = (@('-H', $DockerHost) + $Arguments) -join ' '
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::Start($psi)
+    $stdout = $process.StandardOutput.ReadToEndAsync(); $null = $process.StandardError.ReadToEndAsync()
+    if (-not $process.WaitForExit($DockerTimeoutSec * 1000)) {
+        try { $process.Kill() } catch { }
+        throw "docker $($Arguments[0]) did not answer within $DockerTimeoutSec s"
+    }
+    if ($process.ExitCode -ne 0) { throw "docker $($Arguments[0]) failed with exit code $($process.ExitCode)" }
+    $stdout.Result
+}
+
+# "1.5GiB", "300MiB", "0B" as docker stats prints them
+function ConvertFrom-DockerSize([string]$Text) {
+    if ($Text -notmatch '^\s*([\d.]+)\s*([KMGT]?i?B)\s*$') { return 0 }
+    $n = [double]::Parse($Matches[1], $Invariant)
+    switch -Regex ($Matches[2]) { '^Ki?B$' { $n * 1KB } '^Mi?B$' { $n * 1MB } '^Gi?B$' { $n * 1GB } '^Ti?B$' { $n * 1TB } default { $n } }
+}
+
+function Get-VmMemory {
+    # vmmem is the WSL 2 VM, Docker Desktop's engine included; its working set includes the VM's page cache
+    $bytes = (@(Get-CimInstance Win32_Process -Filter "Name LIKE 'vmmem%'") | Measure-Object WorkingSetSize -Sum).Sum
+    $cap = $null
+    if (Test-Path $WslConfig) {
+        $m = Select-String -Path $WslConfig -Pattern '^\s*memory\s*=\s*(\d+)\s*(GB|MB)\s*$' | Select-Object -First 1
+        if ($m) { $n = [double]$m.Matches[0].Groups[1].Value; $cap = if ($m.Matches[0].Groups[2].Value -eq 'GB') { $n * 1GB } else { $n * 1MB } }
+    }
+    if (-not $cap) { $cap = (Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 2 }
+    @{ Bytes = [double]$bytes; CapBytes = [double]$cap }
+}
+
 # Each check: name, grace in seconds before it counts as a problem, and a script block returning
 # @{ Ok = $bool; Detail = 'text' }
 $checks = [System.Collections.Generic.List[object]]::new()
@@ -121,6 +168,35 @@ foreach ($u in $Urls) {
     } })
 }
 
+# The Docker VM: memory the containers use of its cap (an early warning; at the cap it stalls instead of
+# killing a process), and whether a service inside it still answers at all
+$checks.Add(@{ Name = 'docker-vm-memory'; Grace = 120; Test = {
+    $script:vmMemory = Get-VmMemory
+    $script:containers = @((Invoke-Docker @('stats', '--no-stream', '--format', '{{.Name}};{{.MemUsage}};{{.CPUPerc}}')) -split "`r?`n" |
+        Where-Object { $_ } | ForEach-Object {
+            $name, $memory, $cpu = $_ -split ';'
+            [pscustomobject]@{ Name = $name; Bytes = ConvertFrom-DockerSize -Text (($memory -split '/')[0]); Cpu = "$cpu".Trim() }
+        })
+    $used = ($script:containers | Measure-Object Bytes -Sum).Sum
+    $percent = 100 * $used / $script:vmMemory.CapBytes
+    $largest = ($script:containers | Sort-Object Bytes -Descending | Select-Object -First 3 |
+        ForEach-Object { '{0} {1:N1} GB' -f $_.Name, ($_.Bytes / 1GB) }) -join ', '
+    @{ Ok = $percent -lt $VmMemoryMaxPercent
+       Detail = ('containers use {0:N1} of {1:N0} GB ({2:N0}%), threshold {3}%; largest: {4}' -f ($used / 1GB), ($script:vmMemory.CapBytes / 1GB), $percent, $VmMemoryMaxPercent, $largest) }
+} })
+
+$checks.Add(@{ Name = 'docker-vm-responding'; Grace = 120; Test = {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $response = Invoke-WebRequest -Uri $VmPingUrl -UseBasicParsing -TimeoutSec 10
+        $script:vmPing = @{ Ok = $response.StatusCode -eq 200; Ms = $watch.ElapsedMilliseconds }
+        @{ Ok = $script:vmPing.Ok; Detail = "$VmPingUrl answered $($response.StatusCode) after $($watch.ElapsedMilliseconds) ms" }
+    } catch {
+        $script:vmPing = @{ Ok = $false; Ms = $watch.ElapsedMilliseconds }
+        @{ Ok = $false; Detail = "$VmPingUrl failed after $($watch.ElapsedMilliseconds) ms: $($_.Exception.Message)" }
+    }
+} })
+
 # State: per check since when it fails and when it was last reported; plus the last IP addresses
 $state = @{}
 if (Test-Path $StateFile) {
@@ -158,3 +234,31 @@ if ($state['ip'] -and $state['ip'].Addresses -ne $addresses) { "changed ip: $($s
 $newState['ip'] = @{ Addresses = $addresses }
 
 $newState | ConvertTo-Json -Depth 4 -Compress | Set-Content -Path $StateFile -Encoding ASCII
+
+# Flight recorder: every minute one line about the Docker VM (vm-<date>.csv, UTC) and one per container
+# (containers-<date>.csv), on the Windows disk, so the minutes before the VM freezes survive it and a
+# restart. Empty columns: docker did not answer. Prints nothing; a failure here never hides the checks.
+try {
+    New-Item -ItemType Directory -Force -Path $FlightDir | Out-Null
+    $utc = [DateTime]::UtcNow
+    $stamp = $utc.ToString('yyyy-MM-ddTHH:mm:ssZ', $Invariant); $day = $utc.ToString('yyyy-MM-dd', $Invariant)
+    if (-not $script:vmMemory) { $script:vmMemory = Get-VmMemory }
+    $os = Get-CimInstance Win32_OperatingSystem
+    $containersMb = if ($script:containers) { [math]::Round(($script:containers | Measure-Object Bytes -Sum).Sum / 1MB) } else { '' }
+
+    $vmFile = Join-Path $FlightDir "vm-$day.csv"
+    if (-not (Test-Path $vmFile)) { 'utc,vmmem_mb,vm_cap_mb,host_free_mb,containers_mb,ping_ok,ping_ms' | Set-Content -Path $vmFile -Encoding ASCII }
+    [string]::Format($Invariant, '{0},{1},{2},{3},{4},{5},{6}', $stamp, [math]::Round($script:vmMemory.Bytes / 1MB),
+        [math]::Round($script:vmMemory.CapBytes / 1MB), [math]::Round($os.FreePhysicalMemory / 1KB), $containersMb,
+        $(if ($script:vmPing) { $script:vmPing.Ok } else { '' }), $(if ($script:vmPing) { $script:vmPing.Ms } else { '' })) |
+        Add-Content -Path $vmFile -Encoding ASCII
+
+    if ($script:containers) {
+        $containerFile = Join-Path $FlightDir "containers-$day.csv"
+        if (-not (Test-Path $containerFile)) { 'utc,container,mem_mb,cpu' | Set-Content -Path $containerFile -Encoding ASCII }
+        $script:containers | ForEach-Object { [string]::Format($Invariant, '{0},{1},{2:0.0},{3}', $stamp, $_.Name, $_.Bytes / 1MB, $_.Cpu) } |
+            Add-Content -Path $containerFile -Encoding ASCII
+    }
+
+    Get-ChildItem -Path $FlightDir -Filter '*.csv' | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-$FlightKeepDays) } | Remove-Item -Force
+} catch { }
