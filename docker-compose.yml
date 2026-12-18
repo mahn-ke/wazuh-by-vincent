@@ -2,7 +2,7 @@
 # The dashboard comes first: NGINX proxies wazuh.by.vincent.mahn.ke to the first host port in this file.
 services:
   dashboard:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:520f8ef65513a6c116f1748af299071caaf1b55ae8c6b08af6b3d9d65381fc17
     hostname: wazuh.dashboard
     # Caps keep Wazuh from exhausting the Docker VM, which every other service on the host shares
     mem_limit: 1g
@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   manager:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/manager:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/manager:latest@sha256:a857b23e4992bf15cb2f1f15dc381e93721ee8c3786672d0c73143aee93c613a
     hostname: wazuh.manager
     # Vulnerability detection needs headroom while it updates its feed
     mem_limit: 2g
@@ -107,7 +107,7 @@ services:
     restart: unless-stopped
 
   indexer:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest@sha256:c0fd4223a483e7c5a3e6c55d9c1a38efd0f471b32b9929b6a5ac11b08ba70154
     hostname: wazuh.indexer
     # 1 GB Java heap plus off-heap memory
     mem_limit: 2g
@@ -162,7 +162,7 @@ services:
   # Linux agent "hetzner2-docker" for the containers, which the Windows agent can't see:
   # reports Docker events (start, stop, die, exec, pulls, ...)
   docker-agent:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest@sha256:1a91fbd970a57fab212c54602323a32a6cfbfa5a5be15c36fe1e31a09ef2e852
     hostname: hetzner2-docker
     mem_limit: 256m
     environment:
@@ -186,7 +186,7 @@ services:
 
   # Creates the TLS certificates of indexer, manager and dashboard once; later deploys keep them
   certs:
-    image: wazuh/wazuh-certs-generator:0.0.5
+    image: wazuh/wazuh-certs-generator:0.0.5@sha256:1be9f9abfb6a37ac7bd3d6d707e1b43589c2b81b23c01a46992e93832795abf9
     environment:
       CERT_TOOL_VERSION: "4.14"
     entrypoint: ["/bin/bash", "-c"]
@@ -225,7 +225,7 @@ services:
   # One-shot: imports images/dashboard/saved-objects.ndjson (the "Alert severity" dashboard) with
   # overwrite, so changes made only in the UI are reset on deploy; save copies under other ids instead
   saved-objects:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:520f8ef65513a6c116f1748af299071caaf1b55ae8c6b08af6b3d9d65381fc17
     environment:
       INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
     entrypoint: ["/bin/bash", "-c"]
@@ -242,7 +242,7 @@ services:
 
   # Deletes alert and archive indices after 14 days; the host has little free disk space
   retention:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/indexer:latest@sha256:c0fd4223a483e7c5a3e6c55d9c1a38efd0f471b32b9929b6a5ac11b08ba70154
     environment:
       INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
     entrypoint: ["/bin/bash", "-c"]
