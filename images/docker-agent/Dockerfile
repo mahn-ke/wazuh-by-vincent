@@ -1,4 +1,4 @@
-FROM wazuh/wazuh-agent:4.14.11
+FROM wazuh/wazuh-agent:4.14.11@sha256:24b5a0e2352e993ef2ef928c43964625dae12a3a39521feaefbffee419955554
 
 # The docker-listener wodle runs on the system Python and needs the Docker SDK
 RUN yum install -y python3 python3-pip && \
