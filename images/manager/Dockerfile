@@ -1,4 +1,4 @@
-FROM wazuh/wazuh-manager:4.14.11
+FROM wazuh/wazuh-manager:4.14.11@sha256:5294323d7623bc9e20a80f89332a9c8553e21e99fb31a69a91377fa2dec013d2
 
 # The image copies everything below /wazuh-config-mount into /var/ossec on start
 COPY ossec.conf /wazuh-config-mount/etc/ossec.conf
