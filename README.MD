@@ -73,9 +73,10 @@ active response blocks them anyway: repeat offenders are banned longer (100151, 
 The same goes for the other attacks active response blocks: repeated SQL injection (31152 → 100145),
 repeated common web attacks (31153 → 100143) and 501 floods (31161 → 100146); a block that fails
 still notifies (100153). `local_rules.xml` also drops alerts that need no action: 502/504 from NGINX (uptime monitoring
-reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, PowerShell's execution policy probe files in Temp, Disk Cleanup's helpers (DLLs and DismHost.exe) in Temp, and the
+reports outages), TLS handshakes NGINX rejects, cmd.exe started by the Wazuh agent itself or by Task Scheduler for paperless's hourly backup, PowerShell's execution policy probe files in Temp and SystemTemp (also when their random name looks like an archive, 92212), Disk Cleanup's helpers (DLLs and DismHost.exe) in Temp, and the
 agent's CIS benchmark scan reading the security policy with SecEdit (as SYSTEM, in the policy's exact
-command shape). Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
+command shape). Edge Update unpacking its installer into Temp is lowered to level 3 (kept, no message),
+since that installer runs from a folder the user can write. Planned restarts or shutdowns of hetzner2 (100107) and unexpected ones (100108) do
 notify.
 
 ## Severity dashboard
