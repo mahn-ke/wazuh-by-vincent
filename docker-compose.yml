@@ -2,7 +2,7 @@
 # The dashboard comes first: NGINX proxies wazuh.by.vincent.mahn.ke to the first host port in this file.
 services:
   dashboard:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:041123287478e295539ae6b3dc27a3ea15c413345db30f2ef6601fbb3c578822
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:c0034f3685abfafad911750dc1135d3fe437fcd4cee8e012e366c3b5996859f9
     hostname: wazuh.dashboard
     # Caps keep Wazuh from exhausting the Docker VM, which every other service on the host shares
     mem_limit: 1g
@@ -225,7 +225,7 @@ services:
   # One-shot: imports images/dashboard/saved-objects.ndjson (the "Alert severity" dashboard) with
   # overwrite, so changes made only in the UI are reset on deploy; save copies under other ids instead
   saved-objects:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:041123287478e295539ae6b3dc27a3ea15c413345db30f2ef6601fbb3c578822
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/dashboard:latest@sha256:c0034f3685abfafad911750dc1135d3fe437fcd4cee8e012e366c3b5996859f9
     environment:
       INDEXER_PASSWORD: ${WAZUH_INDEXER_PASSWORD}
     entrypoint: ["/bin/bash", "-c"]
