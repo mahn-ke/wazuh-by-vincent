@@ -104,6 +104,30 @@
     <description>Disk Cleanup unpacked its helpers into Temp</description>
   </rule>
 
+  <!-- The same execution policy probe, written by the 32-bit Windows PowerShell the Wazuh agent starts
+       for active response (firewall-block.ps1) as SYSTEM into C:\Windows\SystemTemp. Its random 8.3 name
+       sometimes ends in .rar/.zip/.7z (__PSScriptPolicyTest_lyigjy5a.rar.ps1), and 92212 rates that
+       level 14 as file compression. Only that name, ending in .ps1, from PowerShell's install folders:
+       a real .7z/.zip/.rar written by PowerShell still alerts. -->
+  <rule id="100117" level="0">
+    <if_sid>92212</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+(Windows\\+(System32|SysWOW64)\\+WindowsPowerShell\\+v1\.0\\+powershell|Program Files\\+PowerShell\\+7\\+pwsh)\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+(Windows\\+SystemTemp|Users\\+[^\\]+\\+AppData\\+Local\\+Temp(\\+\d+)?)\\+__PSScriptPolicyTest_[a-z0-9]{8}\.[a-z0-9]{3}\.ps1$</field>
+    <description>PowerShell's execution policy probe file (random name looks like an archive)</description>
+  </rule>
+
+  <!-- Edge Update's per-user installer unpacks its EXEs and ~100 DLLs into Temp\EU<hex>.tmp when it
+       updates itself; 92213 rated each one level 15 (102 alerts on 2026-12-19, all Microsoft-signed).
+       The installer runs from the user's AppData, which the user can write, so this only lowers the
+       alerts to level 3: they stay searchable, but no Gotify message. Other files or programs still alert. -->
+  <rule id="100118" level="3">
+    <if_sid>92213</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Microsoft\\+EdgeUpdate\\+Install\\+\{[0-9A-F-]{36}\}\\+MicrosoftEdgeUpdateSetup_X86_[\d.]+\.exe$</field>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)^C:\\+Users\\+[^\\]+\\+AppData\\+Local\\+Temp\\+EU[0-9A-F]{1,4}\.tmp\\+[^\\]+\.(exe|dll)$</field>
+    <options>no_full_log</options>
+    <description>Edge Update unpacked its installer into Temp: $(win.eventdata.targetFilename)</description>
+  </rule>
+
   <!-- Shutdowns and restarts (Pulseway used to report them). Planned ones say who and why. -->
   <rule id="100107" level="10">
     <if_sid>67018</if_sid>
