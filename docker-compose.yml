@@ -162,7 +162,7 @@ services:
   # Linux agent "hetzner2-docker" for the containers, which the Windows agent can't see:
   # reports Docker events (start, stop, die, exec, pulls, ...)
   docker-agent:
-    image: ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest@sha256:1a5f4c9a530b70ab96b45d025e6e88a7fab061556cebbb066306671d60a0a03c
+    image: ghcr.io/mahn-ke/wazuh-by-vincent/docker-agent:latest@sha256:5dbf10ace38e20bf7f494757fec15e8f273a47f030847265101039ea01bdf86d
     hostname: hetzner2-docker
     mem_limit: 256m
     environment:
